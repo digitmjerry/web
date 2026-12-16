@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>誰是臥底</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#fff6ec; --bg2:#ffe9d2; --card:#ffffff; --ink:#23203a; --muted:#6f6a86;
+    --line:#f0ddc8; --coral:#ff5a5f; --coral-d:#e23e43; --yellow:#ffb703; --teal:#0aa6a6;
+    --teal-d:#078383; --violet:#6c5ce7; --shadow:0 10px 28px rgba(90,50,0,.13);
+    --chip:#fff1de; --danger:#d92d20; --ok:#0a8a5f;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#16142b; --bg2:#1f1b3d; --card:#242041; --ink:#f4f1ff; --muted:#a49ec4;
+      --line:#37315e; --shadow:0 10px 28px rgba(0,0,0,.45); --chip:#2e2960;
+    }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+    background:
+      radial-gradient(560px 320px at 110% -60px, var(--bg2), transparent 70%),
+      radial-gradient(480px 300px at -120px 30%, var(--bg2), transparent 70%),
+      var(--bg);
+    color:var(--ink); min-height:100dvh;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+  }
+  .wrap{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+  h1.logo{font-size:2.35rem;font-weight:900;letter-spacing:.06em;margin:14px 0 4px;text-align:center}
+  h1.logo .spy{color:var(--coral)}
+  .tagline{text-align:center;color:var(--muted);margin:0 0 22px;font-size:.98rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+  .card h2{margin:0 0 12px;font-size:1.12rem;font-weight:900}
+  label.f{display:block;font-size:.88rem;font-weight:700;color:var(--muted);margin:0 0 6px}
+  input[type=text]{
+    width:100%;min-height:52px;border:2px solid var(--line);border-radius:14px;background:var(--bg);
+    color:var(--ink);font:inherit;font-size:1.05rem;padding:10px 14px;outline:none;
+  }
+  input[type=text]:focus{border-color:var(--violet)}
+  input.code{text-transform:uppercase;letter-spacing:.35em;text-align:center;font-size:1.5rem;font-weight:900}
+  button{font:inherit;cursor:pointer;border:none;border-radius:14px;min-height:52px;padding:12px 18px;font-weight:800;font-size:1.02rem;transition:transform .08s ease, filter .15s ease}
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btn-primary{background:var(--coral);color:#fff;width:100%}
+  .btn-primary:hover:not(:disabled){background:var(--coral-d)}
+  .btn-teal{background:var(--teal);color:#fff;width:100%}
+  .btn-teal:hover:not(:disabled){background:var(--teal-d)}
+  .btn-ghost{background:var(--chip);color:var(--ink);width:100%}
+  .btn-small{min-height:40px;padding:8px 14px;font-size:.92rem;border-radius:11px;width:auto}
+  .btn-danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger)}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1}
+  .or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.85rem;margin:18px 0}
+  .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+  .hint{color:var(--muted);font-size:.88rem;line-height:1.55;margin:10px 0 0}
+  .err{background:#ffe3e0;color:#8c1d12;border-radius:14px;padding:14px 16px;font-weight:700;line-height:1.5;margin-bottom:16px}
+  @media (prefers-color-scheme: dark){.err{background:#4a1f2b;color:#ffb4a8}}
+  .roomcode{font-size:2.6rem;font-weight:900;letter-spacing:.28em;text-align:center;margin:6px 0 2px;color:var(--coral)}
+  .phasebar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .phasepill{background:var(--violet);color:#fff;font-weight:900;border-radius:999px;padding:7px 16px;font-size:.95rem}
+  .roundpill{color:var(--muted);font-weight:700;font-size:.92rem}
+  .players{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+  .player{background:var(--bg);border:2px solid var(--line);border-radius:16px;padding:12px;text-align:center;position:relative}
+  .player .ava{font-size:1.7rem;line-height:1.1}
+  .player .nm{font-weight:800;margin-top:4px;word-break:break-all}
+  .player .sub{font-size:.78rem;color:var(--muted);margin-top:2px;min-height:1em}
+  .player.me{border-color:var(--yellow)}
+  .player.speaking{border-color:var(--coral);box-shadow:0 0 0 3px rgba(255,90,95,.25)}
+  .player.dead{opacity:.45}
+  .player.dead .nm{text-decoration:line-through}
+  .player.offline{opacity:.55}
+  .player button.kick{position:absolute;top:4px;right:4px;min-height:32px;min-width:32px;padding:2px 6px;background:transparent;color:var(--muted);font-size:.95rem}
+  .badge{display:inline-block;border-radius:999px;padding:1px 9px;font-size:.74rem;font-weight:800;background:var(--chip);color:var(--muted)}
+  .badge.host{background:var(--yellow);color:#5a3d00}
+  .badge.spy{background:var(--coral);color:#fff}
+  .badge.civ{background:var(--teal);color:#fff}
+  .wordbox{
+    border:2.5px dashed var(--violet);border-radius:18px;padding:22px 16px;text-align:center;
+    user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;background:var(--bg);
+  }
+  .wordbox .w{font-size:2.1rem;font-weight:900;letter-spacing:.12em;min-height:1.3em}
+  .wordbox .tip{color:var(--muted);font-size:.86rem;margin-top:6px}
+  .timerwrap{text-align:center;margin:6px 0 14px}
+  .timer{font-size:3rem;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+  .timer.low{color:var(--coral)}
+  .tbar{height:10px;background:var(--chip);border-radius:999px;overflow:hidden;margin-top:10px}
+  .tbar>i{display:block;height:100%;background:var(--teal);border-radius:999px;transition:width .25s linear}
+  .tbar>i.low{background:var(--coral)}
+  .bigmsg{text-align:center;font-size:1.25rem;font-weight:900;line-height:1.5;margin:8px 0}
+  .stepper{display:flex;align-items:center;gap:12px}
+  .stepper button{width:48px;min-height:48px;font-size:1.3rem;background:var(--chip);color:var(--ink);flex:none}
+  .stepper .val{flex:1;text-align:center;font-size:1.15rem;font-weight:900}
+  .seg{display:flex;background:var(--chip);border-radius:14px;padding:4px;gap:4px}
+  .seg button{flex:1;background:transparent;color:var(--muted);min-height:44px;border-radius:11px}
+  .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+  .setrow{margin-bottom:18px}
+  .setrow:last-child{margin-bottom:0}
+  .vote-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+  .vote-btn{background:var(--bg);border:2px solid var(--line);color:var(--ink);border-radius:16px;padding:14px 10px;min-height:86px}
+  .vote-btn.sel{border-color:var(--coral);background:rgba(255,90,95,.1)}
+  .vote-btn .ava{font-size:1.6rem}
+  .vote-btn .nm{font-weight:800;margin-top:3px;word-break:break-all}
+  .elim-list{display:flex;flex-direction:column;gap:8px}
+  .elim-row{display:flex;align-items:center;gap:10px;background:var(--bg);border:1.5px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px}
+  .elim-row .nm{flex:1;font-weight:800;word-break:break-all}
+  table.reveal{width:100%;border-collapse:collapse}
+  table.reveal td,table.reveal th{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left}
+  table.reveal th{color:var(--muted);font-size:.85rem}
+  .winner{font-size:1.9rem;font-weight:900;text-align:center;margin:6px 0 4px}
+  .spinner{width:42px;height:42px;border:5px solid var(--chip);border-top-color:var(--coral);border-radius:50%;margin:26px auto;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion: reduce){.spinner{animation-duration:2.4s} button{transition:none}}
+  .center{text-align:center}
+  .mt{margin-top:14px}
+  .toast{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px)));
+    background:var(--ink);color:var(--bg);font-weight:800;border-radius:999px;padding:11px 22px;z-index:50;
+    box-shadow:0 8px 24px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .25s ease;max-width:92vw;text-align:center;
+  }
+  .toast.show{opacity:1}
+  .rules{color:var(--muted);font-size:.92rem;line-height:1.75;margin:0;padding-left:1.25em}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ============ 詞語庫：100 組相近詞（平民詞 / 臥底詞） ============ */
+var WORD_PAIRS = [
+["蘋果","梨子"],["香蕉","芭蕉"],["西瓜","哈密瓜"],["葡萄","藍莓"],["草莓","櫻桃"],
+["檸檬","萊姆"],["芒果","木瓜"],["鳳梨","榴槤"],["桃子","李子"],["橘子","柳丁"],
+["貓","老虎"],["狗","狼"],["兔子","松鼠"],["熊貓","無尾熊"],["獅子","豹"],
+["大象","河馬"],["長頸鹿","斑馬"],["猴子","猩猩"],["企鵝","海豹"],["鯊魚","海豚"],
+["咖啡","奶茶"],["啤酒","紅酒"],["可樂","雪碧"],["豆漿","牛奶"],["果汁","冰沙"],
+["湯圓","水餃"],["包子","饅頭"],["麵條","米粉"],["炒飯","燉飯"],["披薩","漢堡"],
+["薯條","洋芋片"],["巧克力","糖果"],["冰淇淋","布丁"],["蛋糕","麵包"],["餅乾","蛋捲"],
+["火鍋","燒烤"],["壽司","生魚片"],["牛排","豬排"],["雞腿","雞翅"],["豆腐","豆干"],
+["手機","平板"],["電腦","筆電"],["電視","投影機"],["相機","攝影機"],["耳機","喇叭"],
+["滑鼠","鍵盤"],["冰箱","冷凍庫"],["冷氣","電風扇"],["洗衣機","烘衣機"],["吸塵器","掃地機器人"],
+["汽車","機車"],["腳踏車","滑板車"],["公車","捷運"],["火車","高鐵"],["飛機","直升機"],
+["船","遊艇"],["計程車","救護車"],["卡車","貨車"],["地鐵","輕軌"],["熱氣球","飛艇"],
+["醫生","護士"],["老師","教授"],["警察","消防員"],["廚師","服務生"],["司機","導遊"],
+["歌手","演員"],["律師","法官"],["工程師","設計師"],["農夫","漁夫"],["理髮師","化妝師"],
+["學校","補習班"],["醫院","診所"],["圖書館","書店"],["電影院","劇場"],["市場","超市"],
+["公園","植物園"],["海邊","湖邊"],["山上","森林"],["飯店","民宿"],["機場","車站"],
+["雨傘","雨衣"],["眼鏡","墨鏡"],["手錶","鬧鐘"],["錢包","背包"],["帽子","圍巾"],
+["鞋子","拖鞋"],["外套","毛衣"],["裙子","褲子"],["戒指","項鍊"],["鑰匙","密碼"],
+["太陽","月亮"],["星星","流星"],["彩虹","晚霞"],["下雨","下雪"],["颱風","地震"],
+["春天","秋天"],["早上","晚上"],["游泳","潛水"],["跑步","散步"],["足球","籃球"]
+];
+var AVATARS = ["🦊","🐼","🐸","🦁","🐰","🐯","🐨","🦉","🐙","🦄","🐢","🦩"];
+var MAX_PLAYERS = 12, MIN_PLAYERS = 4, SPEAK_SECONDS = 30;
+var PEER_PREFIX = "shuiwodi-";
+
+/* ============ 全域狀態 ============ */
+var me = { name:"", id:null, isHost:false };
+var peer = null, hostConn = null;          // 客人連到房主的連線
+var conns = {};                            // 房主：peerId -> conn
+var view = null;                           // 目前要畫的狀態（房主與客人共用格式）
+var screen = "home";                       // home | connecting | room | error
+var errorMsg = "", errorRetry = null;
+var myVote = null;                         // 客人本機記住自己投了誰
+var confirmElimId = null;
+var wordShown = false;
+var joinCodePrefill = "";
+try {
+  var q = new URLSearchParams(location.search).get("room");
+  if (q) joinCodePrefill = q.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
+} catch(e){}
+
+/* 房主權威狀態 */
+var H = null;
+function freshHostState(){
+  return {
+    phase:"lobby", round:0,
+    players:[],               // {id,name,isHost,connected,alive,role,word,hasVoted,voteTarget}
+    undercoverSetting:null,   // null = 自動
+    wordMode:"random", customCivil:"", customUnder:"",
+    speakerOrder:[], speakerIdx:0, deadline:0,
+    lastResult:null,          // {kind:'eliminated'|'tie', name, role, tally:{id:count}}
+    winner:null,              // 'civil' | 'spy'
+    pair:null
+  };
+}
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function $(id){ return document.getElementById(id); }
+var toastTimer = null;
+function toast(msg){
+  var t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 2400);
+}
+function defaultUndercover(n){ if (n>=9) return 3; if (n>=7) return 2; return 1; }
+function effectiveUndercover(){
+  var n = H.players.length;
+  var v = (H.undercoverSetting==null) ? defaultUndercover(n) : H.undercoverSetting;
+  var maxV = Math.max(1, Math.floor((n-1)/2));
+  return Math.min(Math.max(1,v), maxV);
+}
+function alivePlayers(){ return H.players.filter(function(p){return p.alive;}); }
+function playerById(id){ for (var i=0;i<H.players.length;i++) if (H.players[i].id===id) return H.players[i]; return null; }
+
+/* ============ 狀態同步 ============ */
+/* 依接收者組一份安全的狀態：只給本人自己的詞，不洩漏別人的身分與詞 */
+function snapshotFor(targetId){
+  var target = playerById(targetId);
+  var tally = null;
+  if (H.lastResult && H.lastResult.tally){
+    tally = H.players.map(function(p){
+      return { name:p.name, count:H.lastResult.tally[p.id]||0 };
+    }).filter(function(x){ return x.count>0; }).sort(function(a,b){return b.count-a.count;});
+  }
+  return {
+    phase:H.phase, round:H.round, roomCode:H.roomCode,
+    undercoverCount:effectiveUndercover(), undercoverAuto:H.undercoverSetting==null,
+    wordMode:H.wordMode,
+    players:H.players.map(function(p,idx){
+      return { id:p.id, name:p.name, isHost:p.isHost, connected:p.connected, alive:p.alive,
+               hasVoted:p.hasVoted, avatar:AVATARS[idx%AVATARS.length] };
+    }),
+    speakerId: H.phase==="speaking" ? H.speakerOrder[H.speakerIdx] : null,
+    speakerOrder: H.speakerOrder.slice(),
+    deadline: H.deadline,
+    myWord: (target && H.phase!=="lobby") ? target.word : null,
+    myAlive: target ? target.alive : true,
+    lastResult: H.lastResult ? { kind:H.lastResult.kind, name:H.lastResult.name, role:H.lastResult.role, tally:tally } : null,
+    winner: H.winner,
+    reveal: H.phase==="over" ? H.players.map(function(p,idx){
+      return { name:p.name, role:p.role, word:p.word, alive:p.alive, avatar:AVATARS[idx%AVATARS.length] };
+    }) : null
+  };
+}
+function broadcast(){
+  if (!me.isHost) return;
+  view = snapshotFor(me.id);
+  Object.keys(conns).forEach(function(pid){
+    var c = conns[pid];
+    if (c && c.open) { try{ c.send({type:"state", state:snapshotFor(pid)}); }catch(e){} }
+  });
+  render();
+}
+
+/* ============ 房主邏輯 ============ */
+function makeCode(){
+  var chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", s = "";
+  for (var i=0;i<6;i++) s += chars[Math.floor(Math.random()*chars.length)];
+  return s;
+}
+function ensurePeerJs(cb){
+  if (typeof Peer !== "undefined"){ cb(); return; }
+  screen = "connecting"; render();
+  var s = document.createElement("script");
+  s.src = "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+  s.onload = function(){ cb(); };
+  s.onerror = function(){
+    showError("連線程式載入失敗，請確認網路後再試一次。", function(){ ensurePeerJs(cb); });
+  };
+  document.head.appendChild(s);
+}
+function createRoom(name, attempt){
+  attempt = attempt || 0;
+  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ createRoom(name, attempt); }); return; }
+  screen = "connecting"; render();
+  var code = makeCode();
+  destroyPeer();
+  peer = new Peer(PEER_PREFIX + code.toLowerCase());
+  var settled = false;
+  peer.on("open", function(id){
+    settled = true;
+    me = { name:name, id:id, isHost:true };
+    H = freshHostState(); H.roomCode = code;
+    H.players.push({ id:id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null });
+    screen = "room"; broadcast();
+  });
+  peer.on("connection", function(conn){ hostAccept(conn); });
+  peer.on("error", function(err){
+    if (err && err.type === "unavailable-id" && attempt < 6){ createRoom(name, attempt+1); return; }
+    if (!settled){
+      showError("開房間失敗：連不上連線服務。請確認網路後再試一次。", function(){ createRoom(name); });
+    } else {
+      toast("連線服務暫時中斷，朋友可能加不進來，請檢查網路");
+    }
+  });
+  peer.on("disconnected", function(){ try{ peer.reconnect(); }catch(e){} });
+}
+function hostAccept(conn){
+  conn.on("data", function(msg){ hostOnMessage(conn, msg); });
+  conn.on("close", function(){ hostOnDisconnect(conn.peer); });
+  conn.on("error", function(){ hostOnDisconnect(conn.peer); });
+}
+function hostOnDisconnect(pid){
+  delete conns[pid];
+  if (!H) return;
+  var p = playerById(pid);
+  if (p){
+    if (H.phase === "lobby"){
+      H.players = H.players.filter(function(x){ return x.id !== pid; });
+      toast(p.name + " 離開了房間");
+    } else {
+      p.connected = false;
+      toast(p.name + " 斷線了");
+    }
+    broadcast();
+  }
+}
+function hostOnMessage(conn, msg){
+  if (!msg || !H) return;
+  if (msg.type === "join"){
+    var name = String(msg.name||"").trim().slice(0,12) || "玩家";
+    /* 同名斷線玩家重連：接回原本的座位與詞 */
+    var back = null;
+    H.players.forEach(function(p){ if (!p.isHost && !p.connected && p.name === name) back = p; });
+    if (back){
+      back.id = conn.peer; back.connected = true;
+      conns[conn.peer] = conn;
+      toast(name + " 重新連上來了");
+      broadcast(); return;
+    }
+    if (H.phase !== "lobby"){ try{conn.send({type:"reject", reason:"這一局已經開始了，請等房主開下一局再加入。"});}catch(e){} return; }
+    if (H.players.length >= MAX_PLAYERS){ try{conn.send({type:"reject", reason:"房間已經滿了（最多 12 人）。"});}catch(e){} return; }
+    if (H.players.some(function(p){ return p.name === name; })){
+      try{conn.send({type:"reject", reason:"房間裡已經有人叫「"+name+"」，換個名字再加入。"});}catch(e){} return;
+    }
+    H.players.push({ id:conn.peer, name:name, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null });
+    conns[conn.peer] = conn;
+    toast(name + " 加入了房間");
+    broadcast();
+  }
+  else if (msg.type === "vote" && H.phase === "voting"){
+    var voter = playerById(conn.peer);
+    var target = playerById(msg.targetId);
+    if (voter && voter.alive && target && target.alive && target.id !== voter.id){
+      voter.hasVoted = true; voter.voteTarget = target.id;
+      broadcast();
+      maybeCloseVote();
+    }
+  }
+  else if (msg.type === "doneSpeaking" && H.phase === "speaking"){
+    if (H.speakerOrder[H.speakerIdx] === conn.peer) advanceSpeaker();
+  }
+  else if (msg.type === "leave"){
+    hostOnDisconnect(conn.peer);
+  }
+}
+function startGame(){
+  var n = H.players.length;
+  if (n < MIN_PLAYERS){ toast("至少要 " + MIN_PLAYERS + " 個人才能開始"); return; }
+  var pair;
+  if (H.wordMode === "custom"){
+    var a = H.customCivil.trim(), b = H.customUnder.trim();
+    if (!a || !b){ toast("自訂詞語兩個都要填"); return; }
+    if (a === b){ toast("平民詞和臥底詞不能一樣"); return; }
+    pair = [a,b];
+  } else {
+    pair = WORD_PAIRS[Math.floor(Math.random()*WORD_PAIRS.length)];
+    if (Math.random() < 0.5) pair = [pair[1], pair[0]];
+  }
+  H.pair = pair;
+  var spyCount = effectiveUndercover();
+  var idx = H.players.map(function(_,i){return i;});
+  for (var i=idx.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=idx[i]; idx[i]=idx[j]; idx[j]=t; }
+  var spyIdx = {};
+  idx.slice(0,spyCount).forEach(function(i){ spyIdx[i]=true; });
+  H.players.forEach(function(p,i){
+    p.alive = true; p.hasVoted = false; p.voteTarget = null;
+    p.role = spyIdx[i] ? "spy" : "civil";
+    p.word = spyIdx[i] ? pair[1] : pair[0];
+  });
+  H.round = 1; H.winner = null; H.lastResult = null;
+  beginSpeaking(true);
+  toast("發牌完成！每個人長按看自己的詞");
+}
+function beginSpeaking(shuffle){
+  var alive = alivePlayers().map(function(p){return p.id;});
+  if (shuffle){
+    for (var i=alive.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=alive[i]; alive[i]=alive[j]; alive[j]=t; }
+  }
+  H.speakerOrder = alive; H.speakerIdx = 0;
+  H.phase = "speaking";
+  H.deadline = Date.now() + SPEAK_SECONDS*1000;
+  broadcast();
+}
+function advanceSpeaker(){
+  H.speakerIdx++;
+  if (H.speakerIdx >= H.speakerOrder.length){
+    H.phase = "discussion"; H.deadline = 0;
+  } else {
+    H.deadline = Date.now() + SPEAK_SECONDS*1000;
+  }
+  broadcast();
+}
+function startVote(){
+  H.players.forEach(function(p){ p.hasVoted=false; p.voteTarget=null; });
+  H.phase = "voting"; H.deadline = 0;
+  broadcast();
+}
+function maybeCloseVote(){
+  var pending = alivePlayers().filter(function(p){ return p.connected && !p.hasVoted; });
+  if (pending.length === 0) closeVote();
+}
+function closeVote(){
+  var tally = {};
+  alivePlayers().forEach(function(p){ if (p.voteTarget) tally[p.voteTarget] = (tally[p.voteTarget]||0)+1; });
+  var best = null, bestCount = 0, tie = false;
+  Object.keys(tally).forEach(function(id){
+    if (tally[id] > bestCount){ bestCount = tally[id]; best = id; tie = false; }
+    else if (tally[id] === bestCount){ tie = true; }
+  });
+  if (!best || tie){
+    H.lastResult = { kind:"tie", name:null, role:null, tally:tally };
+    H.phase = "reveal"; broadcast(); return;
+  }
+  eliminate(best, tally);
+}
+function eliminate(pid, tally){
+  var p = playerById(pid);
+  if (!p || !p.alive) return;
+  p.alive = false;
+  H.lastResult = { kind:"eliminated", name:p.name, role:p.role, tally:tally||null };
+  confirmElimId = null;
+  var spies = alivePlayers().filter(function(x){return x.role==="spy";}).length;
+  var civs = alivePlayers().filter(function(x){return x.role==="civil";}).length;
+  if (spies === 0){ H.winner = "civil"; H.phase = "over"; }
+  else if (spies >= civs){ H.winner = "spy"; H.phase = "over"; }
+  else H.phase = "reveal";
+  broadcast();
+}
+function nextRound(){
+  H.round++; H.lastResult = null;
+  beginSpeaking(false);
+}
+function playAgain(){
+  H.phase = "lobby"; H.round = 0; H.winner = null; H.lastResult = null; H.deadline = 0;
+  H.players = H.players.filter(function(p){ return p.isHost || p.connected; });
+  H.players.forEach(function(p){ p.alive=true; p.role=null; p.word=null; p.hasVoted=false; p.voteTarget=null; });
+  broadcast();
+}
+/* 房主計時：發言時間到自動換下一位 */
+setInterval(function(){
+  if (me.isHost && H && H.phase === "speaking" && H.deadline && Date.now() >= H.deadline){
+    advanceSpeaker();
+  }
+  if (screen === "room" && view && view.phase === "speaking") updateTimerUI();
+}, 250);
+
+/* ============ 客人邏輯 ============ */
+function joinRoom(name, code){
+  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ joinRoom(name, code); }); return; }
+  screen = "connecting"; render();
+  destroyPeer();
+  peer = new Peer();
+  var joined = false, timedOut = false;
+  var timer = setTimeout(function(){
+    if (!joined){
+      timedOut = true;
+      showError("連不上房間「" + code + "」。請確認房間碼沒打錯、房主還在房間裡，網路也正常，再重試一次。",
+        function(){ joinRoom(name, code); });
+    }
+  }, 15000);
+  peer.on("open", function(id){
+    me = { name:name, id:id, isHost:false };
+    hostConn = peer.connect(PEER_PREFIX + code.toLowerCase(), { reliable:true });
+    hostConn.on("open", function(){
+      hostConn.send({ type:"join", name:name });
+    });
+    hostConn.on("data", function(msg){
+      if (!msg) return;
+      if (msg.type === "state"){
+        joined = true; clearTimeout(timer);
+        var prevPhase = view && view.phase;
+        view = msg.state; screen = "room";
+        if (prevPhase !== view.phase){ myVote = null; wordShown = false; }
+        render();
+      } else if (msg.type === "reject"){
+        clearTimeout(timer);
+        showError(msg.reason, function(){ screen="home"; render(); }, "回首頁");
+      }
+    });
+    hostConn.on("close", function(){
+      if (joined && !timedOut){
+        showError("和房主的連線中斷了（房主可能離開了房間）。可以重新加入，或回首頁自己開一間。",
+          function(){ joinRoom(name, code); });
+      }
+    });
+    hostConn.on("error", function(){
+      if (!joined){
+        clearTimeout(timer);
+        showError("連線失敗，請確認房間碼和網路後再試一次。", function(){ joinRoom(name, code); });
+      }
+    });
+  });
+  peer.on("error", function(err){
+    if (err && err.type === "peer-unavailable"){
+      clearTimeout(timer);
+      showError("找不到房間「" + code + "」。房間碼可能打錯，或房主已經離開了。確認後再試一次。",
+        function(){ joinRoom(name, code); });
+    } else if (!joined){
+      clearTimeout(timer);
+      showError("連不上連線服務，請確認網路後再試一次。", function(){ joinRoom(name, code); });
+    }
+  });
+  peer.on("disconnected", function(){ try{ peer.reconnect(); }catch(e){} });
+}
+function sendToHost(msg){ if (hostConn && hostConn.open) { try{ hostConn.send(msg); }catch(e){} } }
+function destroyPeer(){
+  try{ if (hostConn) hostConn.close(); }catch(e){}
+  Object.keys(conns).forEach(function(k){ try{ conns[k].close(); }catch(e){} });
+  conns = {}; hostConn = null;
+  try{ if (peer) peer.destroy(); }catch(e){}
+  peer = null;
+}
+function leaveRoom(){
+  if (!me.isHost) sendToHost({type:"leave"});
+  destroyPeer();
+  H = null; view = null; me = { name:me.name, id:null, isHost:false };
+  screen = "home"; render();
+}
+function showError(msg, retryFn, retryLabel){
+  errorMsg = msg; errorRetry = retryFn; errorRetryLabel = retryLabel || "重試";
+  screen = "error"; render();
+}
+var errorRetryLabel = "重試";
+
+/* ============ 畫面 ============ */
+function render(){
+  var app = $("app");
+  if (screen === "home") app.innerHTML = homeHTML();
+  else if (screen === "connecting") app.innerHTML =
+    '<h1 class="logo">誰是<span class="spy">臥底</span></h1><div class="spinner"></div>' +
+    '<p class="center" style="color:var(--muted);font-weight:700">連線中，請稍等…</p>';
+  else if (screen === "error") app.innerHTML =
+    '<h1 class="logo">誰是<span class="spy">臥底</span></h1>' +
+    '<div class="err">' + esc(errorMsg) + '</div>' +
+    '<button class="btn-primary" data-act="retry">' + esc(errorRetryLabel) + '</button>' +
+    '<button class="btn-ghost mt" data-act="home">回首頁</button>';
+  else if (screen === "room" && view) app.innerHTML = roomHTML();
+  bind();
+  if (screen === "room" && view && view.phase === "speaking") updateTimerUI();
+}
+function homeHTML(){
+  var invite = joinCodePrefill ?
+    '<div class="card center"><p class="bigmsg">朋友邀請你加入房間</p>' +
+    '<div class="roomcode">' + esc(joinCodePrefill) + '</div>' +
+    '<p class="hint">在下面輸入你的名字，按「加入房間」就能進去一起玩。</p></div>' : '';
+  return '' +
+  '<h1 class="logo">誰是<span class="spy">臥底</span></h1>' +
+  '<p class="tagline">一人一支手機，不在同一個地方也能一起玩</p>' + invite +
+  '<div class="card">' +
+    '<label class="f" for="myname">你的名字</label>' +
+    '<input type="text" id="myname" maxlength="12" placeholder="例如：小明" value="' + esc(me.name) + '" autocomplete="off" />' +
+    '<div class="mt"><button class="btn-primary" data-act="create">開房間（我是房主）</button></div>' +
+    '<div class="or">或是加入朋友的房間</div>' +
+    '<label class="f" for="joincode">房間碼（6 碼）</label>' +
+    '<input type="text" id="joincode" class="code" maxlength="6" placeholder="ABC123" value="' + esc(joinCodePrefill) + '" autocomplete="off" autocapitalize="characters" />' +
+    '<div class="mt"><button class="btn-teal" data-act="join">加入房間</button></div>' +
+    '<p class="hint">房主開好房間後，把這個遊戲用右上角的分享傳給朋友，再把房間碼告訴他們；朋友各自用自己的手機打開、輸入房間碼，就能進同一間房間。最多 12 人。</p>' +
+  '</div>' +
+  '<div class="card"><h2>怎麼玩</h2><ul class="rules">' +
+    '<li>房主發牌後，每個人只在自己的手機上看到自己的詞；臥底拿到的詞和平民很像，但不一樣。</li>' +
+    '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。</li>' +
+    '<li>描述完一起討論，再秘密投票淘汰最可疑的人（房主也可以直接淘汰）。</li>' +
+    '<li>臥底全部出局，平民勝；臥底人數等於平民，臥底勝。</li>' +
+  '</ul></div>';
+}
+function phaseLabel(){
+  switch(view.phase){
+    case "lobby": return "等待玩家加入";
+    case "speaking": return "輪流描述";
+    case "discussion": return "自由討論";
+    case "voting": return "秘密投票";
+    case "reveal": return "公布結果";
+    case "over": return "遊戲結束";
+  }
+  return "";
+}
+function playerCard(p){
+  var cls = "player";
+  if (p.id === me.id) cls += " me";
+  if (!p.alive && view.phase !== "lobby") cls += " dead";
+  if (!p.connected) cls += " offline";
+  if (view.speakerId === p.id) cls += " speaking";
+  var sub = "";
+  if (p.isHost) sub = '<span class="badge host">房主</span>';
+  if (!p.connected) sub += ' <span class="badge">斷線</span>';
+  else if (view.phase === "voting" && p.alive) sub += ' <span class="badge">' + (p.hasVoted ? "已投票" : "投票中…") + '</span>';
+  else if (view.phase !== "lobby" && !p.alive) sub += ' <span class="badge">已出局</span>';
+  var kick = (me.isHost && view.phase === "lobby" && !p.isHost)
+    ? '<button class="kick" data-act="kick" data-id="' + esc(p.id) + '" aria-label="移除 ' + esc(p.name) + '">✕</button>' : "";
+  return '<div class="' + cls + '">' + kick +
+    '<div class="ava">' + p.avatar + '</div>' +
+    '<div class="nm">' + esc(p.name) + (p.id === me.id ? "（你）" : "") + '</div>' +
+    '<div class="sub">' + sub + '</div></div>';
+}
+function playersHTML(){
+  return '<div class="players">' + view.players.map(playerCard).join("") + '</div>';
+}
+function wordBoxHTML(){
+  if (!view.myWord) return "";
+  return '<div class="card"><h2>你的詞</h2>' +
+    '<div class="wordbox" id="wordbox" role="button" aria-label="長按看你的詞">' +
+      '<div class="w" id="wordtext">' + (wordShown ? esc(view.myWord) : "？？？") + '</div>' +
+      '<div class="tip">' + (wordShown ? "放開就藏起來" : "長按這裡看你的詞，別讓別人看到") + '</div>' +
+    '</div>' +
+    (view.myAlive ? "" : '<p class="hint center">你已經出局了，可以繼續看大家玩，但不要洩漏詞語喔。</p>') +
+  '</div>';
+}
+function roomHTML(){
+  var h = '';
+  h += '<div class="phasebar"><span class="phasepill">' + phaseLabel() + '</span>' +
+       '<span class="roundpill">' + (view.round ? "第 " + view.round + " 輪・" : "") + view.players.length + " 人" +
+       (view.phase !== "lobby" ? "・臥底 " + view.undercoverCount + " 人" : "") + '</span></div>';
+
+  if (view.phase === "lobby") h += lobbyHTML();
+  else if (view.phase === "speaking") h += speakingHTML();
+  else if (view.phase === "discussion") h += discussionHTML();
+  else if (view.phase === "voting") h += votingHTML();
+  else if (view.phase === "reveal") h += revealHTML();
+  else if (view.phase === "over") h += overHTML();
+
+  h += '<button class="btn-ghost mt" data-act="leave">' + (me.isHost ? "解散房間" : "離開房間") + '</button>';
+  return h;
+}
+function lobbyHTML(){
+  var h = '<div class="card center"><div style="color:var(--muted);font-weight:700">房間碼</div>' +
+    '<div class="roomcode">' + esc(view.roomCode) + '</div>' +
+    '<button class="btn-ghost btn-small" data-act="copycode">複製房間碼</button>' +
+    '<p class="hint">把這個遊戲用右上角的分享傳給朋友，再把房間碼告訴他們，朋友輸入房間碼就能加入。最多 12 人。</p></div>';
+
+  h += '<div class="card"><h2>玩家（' + view.players.length + ' / 12）</h2>' + playersHTML() + '</div>';
+
+  if (me.isHost){
+    var n = H.players.length;
+    h += '<div class="card"><h2>房主設定</h2>' +
+      '<div class="setrow"><label class="f">臥底人數' + (H.undercoverSetting==null ? "（自動：6 人 1 個、7–8 人 2 個、9–12 人 3 個）" : "（手動調整）") + '</label>' +
+        '<div class="stepper"><button data-act="spy-minus" aria-label="減少臥底">−</button>' +
+        '<div class="val">' + view.undercoverCount + ' 個臥底</div>' +
+        '<button data-act="spy-plus" aria-label="增加臥底">＋</button></div>' +
+        (H.undercoverSetting!=null ? '<button class="btn-ghost btn-small mt" data-act="spy-auto">改回自動</button>' : '') +
+      '</div>' +
+      '<div class="setrow"><label class="f">詞語來源</label>' +
+        '<div class="seg"><button data-act="word-random" class="' + (H.wordMode==="random"?"on":"") + '">隨機詞庫（100 組）</button>' +
+        '<button data-act="word-custom" class="' + (H.wordMode==="custom"?"on":"") + '">自訂詞語</button></div>' +
+        (H.wordMode==="custom" ?
+          '<div class="row mt"><div><label class="f" for="cw-civil">平民詞</label><input type="text" id="cw-civil" maxlength="10" value="' + esc(H.customCivil) + '" placeholder="例如：蘋果" /></div>' +
+          '<div><label class="f" for="cw-under">臥底詞</label><input type="text" id="cw-under" maxlength="10" value="' + esc(H.customUnder) + '" placeholder="例如：梨子" /></div></div>' +
+          '<p class="hint">兩個詞要相近但不一樣。發牌時系統會隨機決定誰是臥底，你自己也可能拿到臥底詞。</p>' : '') +
+      '</div>' +
+      '<button class="btn-primary" data-act="start" ' + (n < MIN_PLAYERS ? "disabled" : "") + '>發牌開始' +
+        (n < MIN_PLAYERS ? "（還差 " + (MIN_PLAYERS-n) + " 人）" : "") + '</button>' +
+      '<p class="hint">建議 6 人以上最好玩。發牌後每個人只看得到自己的詞。</p>' +
+    '</div>';
+  } else {
+    h += '<div class="card center"><p class="bigmsg">等房主發牌…</p>' +
+      '<p class="hint">這一局會有 ' + view.undercoverCount + ' 個臥底，詞語' + (view.wordMode==="custom" ? "由房主自訂" : "從詞庫隨機抽") + '。</p></div>';
+  }
+  return h;
+}
+function speakerName(){
+  var p = view.players.filter(function(x){ return x.id === view.speakerId; })[0];
+  return p ? p : null;
+}
+function speakingHTML(){
+  var sp = speakerName();
+  var mine = view.speakerId === me.id;
+  var h = wordBoxHTML();
+  h += '<div class="card"><div class="timerwrap"><div class="timer" id="timer">30</div>' +
+    '<div class="tbar"><i id="tbarfill" style="width:100%"></i></div></div>' +
+    '<p class="bigmsg">' + (mine ? "🎤 輪到你了！描述你的詞" : "🎤 " + esc(sp ? sp.name : "") + " 描述中…") + '</p>' +
+    '<p class="hint center">用一句話描述你的詞，不能直接說出詞本身，也不要說得太明顯。</p>';
+  if (mine && !me.isHost) h += '<button class="btn-teal mt" data-act="done-speaking">我說完了</button>';
+  if (me.isHost) h += '<div class="row mt"><button class="btn-teal" data-act="next-speaker">下一位</button>' +
+    '<button class="btn-ghost" data-act="to-discussion">結束描述，進討論</button></div>';
+  h += '</div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
+  return h;
+}
+function discussionHTML(){
+  var h = wordBoxHTML();
+  h += '<div class="card"><p class="bigmsg">大家討論一下，誰最可疑？</p>' +
+    '<p class="hint center">回想每個人的描述，找出詞和大家不一樣的人。討論好之後由房主開始投票。</p>';
+  if (me.isHost){
+    h += '<button class="btn-primary mt" data-act="start-vote">開始秘密投票</button>';
+    h += '<h2 class="mt" style="margin-top:22px">或由房主直接淘汰</h2><div class="elim-list">' +
+      view.players.filter(function(p){ return p.alive; }).map(function(p){
+        if (confirmElimId === p.id){
+          return '<div class="elim-row"><span class="nm">確定淘汰 ' + esc(p.name) + '？</span>' +
+            '<button class="btn-small btn-danger" data-act="elim-confirm" data-id="' + esc(p.id) + '">確定</button>' +
+            '<button class="btn-small btn-ghost" data-act="elim-cancel">取消</button></div>';
+        }
+        return '<div class="elim-row"><span class="nm">' + p.avatar + ' ' + esc(p.name) + (p.id===me.id?"（你）":"") + '</span>' +
+          '<button class="btn-small btn-danger" data-act="elim" data-id="' + esc(p.id) + '">淘汰</button></div>';
+      }).join("") + '</div>';
+  } else {
+    h += '<p class="hint center">等房主開始投票…</p>';
+  }
+  h += '</div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
+  return h;
+}
+function votingHTML(){
+  var alive = view.players.filter(function(p){ return p.alive; });
+  var voted = alive.filter(function(p){ return p.hasVoted; }).length;
+  var h = wordBoxHTML();
+  h += '<div class="card"><h2>你覺得誰是臥底？</h2>';
+  if (view.myAlive){
+    h += '<div class="vote-grid">' + alive.filter(function(p){ return p.id !== me.id; }).map(function(p){
+      return '<button class="vote-btn' + (myVote===p.id ? " sel" : "") + '" data-act="vote" data-id="' + esc(p.id) + '">' +
+        '<div class="ava">' + p.avatar + '</div><div class="nm">' + esc(p.name) + '</div>' +
+        (myVote===p.id ? '<div class="sub" style="color:var(--coral);font-weight:800;font-size:.8rem">已投給他</div>' : '') +
+      '</button>';
+    }).join("") + '</div>' +
+    '<p class="hint">點一下就投票，在大家都投完之前可以改。投票是秘密的，別人只看得到你投了沒。</p>';
+  } else {
+    h += '<p class="hint">你已出局，這輪不能投票。</p>';
+  }
+  h += '<p class="bigmsg" style="font-size:1.05rem">已投票 ' + voted + ' / ' + alive.length + ' 人</p>';
+  if (me.isHost) h += '<button class="btn-ghost" data-act="close-vote">不等了，直接開票</button>';
+  h += '</div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
+  return h;
+}
+function tallyHTML(){
+  var r = view.lastResult;
+  if (!r || !r.tally || !r.tally.length) return "";
+  return '<h2 style="margin-top:18px">得票</h2><div class="elim-list">' + r.tally.map(function(t){
+    return '<div class="elim-row"><span class="nm">' + esc(t.name) + '</span><span class="badge">' + t.count + ' 票</span></div>';
+  }).join("") + '</div>';
+}
+function revealHTML(){
+  var r = view.lastResult || {};
+  var h = wordBoxHTML();
+  h += '<div class="card center">';
+  if (r.kind === "tie"){
+    h += '<p class="bigmsg">平票！這一輪沒有人出局</p><p class="hint">再描述一輪，仔細聽誰的詞不一樣。</p>';
+  } else {
+    h += '<p class="bigmsg">' + esc(r.name) + ' 出局了</p>' +
+      '<p><span class="badge ' + (r.role==="spy" ? "spy" : "civ") + '" style="font-size:.95rem;padding:4px 16px">' +
+      (r.role==="spy" ? "他是臥底！" : "他是平民…") + '</span></p>';
+  }
+  h += tallyHTML();
+  if (me.isHost) h += '<button class="btn-primary mt" data-act="next-round">下一輪描述</button>';
+  else h += '<p class="hint">等房主開始下一輪…</p>';
+  h += '</div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
+  return h;
+}
+function overHTML(){
+  var spyWin = view.winner === "spy";
+  var h = '<div class="card center"><div style="font-size:3rem">' + (spyWin ? "🕵️" : "🎉") + '</div>' +
+    '<div class="winner">' + (spyWin ? "臥底獲勝！" : "平民獲勝！") + '</div>' +
+    '<p class="hint">' + (spyWin ? "臥底人數已經等於平民，成功混到最後。" : "臥底全部被抓出來了！") + '</p></div>';
+  h += '<div class="card"><h2>身分公布</h2><table class="reveal"><tr><th>玩家</th><th>身分</th><th>詞語</th></tr>' +
+    (view.reveal || []).map(function(r){
+      return '<tr><td>' + r.avatar + ' ' + esc(r.name) + (r.alive ? "" : ' <span class="badge">已出局</span>') + '</td>' +
+        '<td><span class="badge ' + (r.role==="spy" ? "spy" : "civ") + '">' + (r.role==="spy" ? "臥底" : "平民") + '</span></td>' +
+        '<td style="font-weight:800">' + esc(r.word) + '</td></tr>';
+    }).join("") + '</table>';
+  if (me.isHost) h += '<button class="btn-primary mt" data-act="play-again">再玩一局</button>';
+  else h += '<p class="hint center">等房主開下一局…</p>';
+  h += '</div>';
+  return h;
+}
+function updateTimerUI(){
+  var t = $("timer"), bar = $("tbarfill");
+  if (!t || !view || !view.deadline) return;
+  var remain = Math.max(0, view.deadline - Date.now());
+  var sec = Math.ceil(remain/1000);
+  t.textContent = sec;
+  t.classList.toggle("low", sec <= 5);
+  if (bar){
+    bar.style.width = Math.min(100, remain/(SPEAK_SECONDS*1000)*100) + "%";
+    bar.classList.toggle("low", sec <= 5);
+  }
+}
+
+/* ============ 事件 ============ */
+function bind(){
+  var app = $("app");
+  app.querySelectorAll("[data-act]").forEach(function(el){
+    el.addEventListener("click", function(){ onAction(el.getAttribute("data-act"), el); });
+  });
+  var wb = $("wordbox");
+  if (wb){
+    var show = function(e){ e.preventDefault(); wordShown = true;
+      var wt = $("wordtext"); if (wt && view.myWord) wt.textContent = view.myWord; };
+    var hide = function(){ wordShown = false;
+      var wt = $("wordtext"); if (wt) wt.textContent = "？？？"; };
+    wb.addEventListener("pointerdown", show);
+    wb.addEventListener("pointerup", hide);
+    wb.addEventListener("pointerleave", hide);
+    wb.addEventListener("pointercancel", hide);
+    wb.addEventListener("contextmenu", function(e){ e.preventDefault(); });
+  }
+  var nameInput = $("myname"), codeInput = $("joincode");
+  if (codeInput) codeInput.addEventListener("input", function(){
+    codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
+  });
+  [nameInput, codeInput].forEach(function(inp){
+    if (inp) inp.addEventListener("keydown", function(e){
+      if (e.key === "Enter"){ if (inp === codeInput) onAction("join"); else if (joinCodePrefill) onAction("join"); else onAction("create"); }
+    });
+  });
+  var cwC = $("cw-civil"), cwU = $("cw-under");
+  if (cwC) cwC.addEventListener("input", function(){ H.customCivil = cwC.value; });
+  if (cwU) cwU.addEventListener("input", function(){ H.customUnder = cwU.value; });
+}
+function readName(){
+  var v = ($("myname") ? $("myname").value : me.name || "").trim().slice(0,12);
+  if (!v){ toast("先輸入你的名字"); var i=$("myname"); if(i) i.focus(); return null; }
+  return v;
+}
+function onAction(act, el){
+  var id = el ? el.getAttribute("data-id") : null;
+  switch(act){
+    case "create": { var n = readName(); if (n) createRoom(n); break; }
+    case "join": {
+      var n2 = readName(); if (!n2) break;
+      var code = ($("joincode") ? $("joincode").value : "").trim().toUpperCase();
+      if (code.length !== 6){ toast("房間碼是 6 碼，再檢查一下"); break; }
+      joinRoom(n2, code); break;
+    }
+    case "retry": if (errorRetry) errorRetry(); break;
+    case "home": screen = "home"; render(); break;
+    case "leave": leaveRoom(); break;
+    case "copycode": {
+      var done = function(){ toast("房間碼已複製：" + view.roomCode); };
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(view.roomCode).then(done, function(){ toast("房間碼：" + view.roomCode); });
+      } else toast("房間碼：" + view.roomCode);
+      break;
+    }
+    /* 房主 */
+    case "kick": {
+      var c = conns[id];
+      if (c){ try{ c.send({type:"reject", reason:"房主把你移出房間了。"}); }catch(e){} setTimeout(function(){ try{c.close();}catch(e){} }, 300); }
+      delete conns[id];
+      H.players = H.players.filter(function(p){ return p.id !== id; });
+      broadcast(); break;
+    }
+    case "spy-minus": H.undercoverSetting = Math.max(1, effectiveUndercover()-1); broadcast(); break;
+    case "spy-plus": H.undercoverSetting = Math.min(Math.max(1,Math.floor((H.players.length-1)/2)), effectiveUndercover()+1); broadcast(); break;
+    case "spy-auto": H.undercoverSetting = null; broadcast(); break;
+    case "word-random": H.wordMode = "random"; broadcast(); break;
+    case "word-custom": H.wordMode = "custom"; broadcast(); break;
+    case "start": startGame(); break;
+    case "next-speaker": if (me.isHost) advanceSpeaker(); break;
+    case "to-discussion": if (me.isHost){ H.phase="discussion"; H.deadline=0; broadcast(); } break;
+    case "start-vote": if (me.isHost) startVote(); break;
+    case "close-vote": if (me.isHost) closeVote(); break;
+    case "elim": confirmElimId = id; render(); break;
+    case "elim-cancel": confirmElimId = null; render(); break;
+    case "elim-confirm": if (me.isHost) eliminate(id, null); break;
+    case "next-round": if (me.isHost) nextRound(); break;
+    case "play-again": if (me.isHost) playAgain(); break;
+    /* 客人 */
+    case "done-speaking": sendToHost({type:"doneSpeaking"}); break;
+    case "vote":
+      myVote = id;
+      if (me.isHost){
+        var voter = playerById(me.id), target = playerById(id);
+        if (voter && voter.alive && target && target.alive){
+          voter.hasVoted = true; voter.voteTarget = id;
+          broadcast(); maybeCloseVote();
+        }
+      } else {
+        sendToHost({type:"vote", targetId:id});
+        render();
+      }
+      break;
+  }
+}
+render();
+</script>
+</body>
+</html>
