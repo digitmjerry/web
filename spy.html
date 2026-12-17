@@ -184,7 +184,7 @@ var WORD_PAIRS = [
 ["春天","秋天"],["早上","晚上"],["游泳","潛水"],["跑步","散步"],["足球","籃球"]
 ];
 var AVATARS = ["🦊","🐼","🐸","🦁","🐰","🐯","🐨","🦉","🐙","🦄","🐢","🦩"];
-var MAX_PLAYERS = 12, MIN_PLAYERS = 4, SPEAK_SECONDS = 30;
+var MAX_PLAYERS = 12, MIN_PLAYERS = 4, SPEAK_SECONDS = 30, VOTE_SECONDS = 10;
 var PEER_PREFIX = "shuiwodi-";
 
 /* ============ 全域狀態 ============ */
@@ -195,13 +195,13 @@ var view = null;                           // 目前要畫的狀態（房主與�
 var screen = "home";                       // home | connecting | room | error
 var errorMsg = "", errorRetry = null;
 var myVote = null;                         // 客人本機記住自己投了誰
-var confirmElimId = null;
 var wordShown = false;
+var clockOffset = 0; /* 房主時間 - 本機時間，客人收到狀態時校正 */
 var joinCodePrefill = "";
 /* 語音 + 文字聊天狀態（不進遊戲狀態，換局不影響發牌/投票） */
 var chatMessages = [], chatDraft = "", forceChatScroll = false;
 var voiceState = "off"; /* off | requesting | on | listen | denied */
-var micMuted = false, voiceError = "";
+var micMuted = false, voiceError = "", deadMicNotified = false;
 var localStream = null, silentStream = null, audioCtx = null;
 var mediaConns = {}, remoteStreams = {}, analysers = {};
 try {
@@ -252,7 +252,7 @@ function snapshotFor(targetId){
     }).filter(function(x){ return x.count>0; }).sort(function(a,b){return b.count-a.count;});
   }
   return {
-    phase:H.phase, round:H.round, roomCode:H.roomCode,
+    phase:H.phase, round:H.round, roomCode:H.roomCode, now:Date.now(),
     undercoverCount:effectiveUndercover(), undercoverAuto:H.undercoverSetting==null,
     wordMode:H.wordMode,
     players:H.players.map(function(p,idx){
@@ -375,7 +375,7 @@ function hostOnMessage(conn, msg){
     hostSystemChat(name + " 加入了房間");
     broadcast();
   }
-  else if (msg.type === "vote" && H.phase === "voting"){
+  else if (msg.type === "vote" && H.phase === "voting" && Date.now() < H.deadline){
     var voter = playerById(conn.peer);
     var target = playerById(msg.targetId);
     if (voter && voter.alive && target && target.alive && target.id !== voter.id){
@@ -445,15 +445,16 @@ function beginSpeaking(shuffle){
 function advanceSpeaker(){
   H.speakerIdx++;
   if (H.speakerIdx >= H.speakerOrder.length){
-    H.phase = "discussion"; H.deadline = 0;
-  } else {
-    H.deadline = Date.now() + SPEAK_SECONDS*1000;
+    startVote(); /* 所有人說完，直接進 10 秒投票，沒有共同討論 */
+    return;
   }
+  H.deadline = Date.now() + SPEAK_SECONDS*1000;
   broadcast();
 }
 function startVote(){
   H.players.forEach(function(p){ p.hasVoted=false; p.voteTarget=null; });
-  H.phase = "voting"; H.deadline = 0;
+  H.phase = "voting";
+  H.deadline = Date.now() + VOTE_SECONDS*1000; /* 10 秒一到截止，沒投等於放棄 */
   broadcast();
 }
 function maybeCloseVote(){
@@ -461,6 +462,8 @@ function maybeCloseVote(){
   if (pending.length === 0) closeVote();
 }
 function closeVote(){
+  if (!H || H.phase !== "voting") return;
+  H.deadline = 0;
   var tally = {};
   alivePlayers().forEach(function(p){ if (p.voteTarget) tally[p.voteTarget] = (tally[p.voteTarget]||0)+1; });
   var best = null, bestCount = 0, tie = false;
@@ -479,7 +482,6 @@ function eliminate(pid, tally){
   if (!p || !p.alive) return;
   p.alive = false;
   H.lastResult = { kind:"eliminated", name:p.name, role:p.role, tally:tally||null };
-  confirmElimId = null;
   var spies = alivePlayers().filter(function(x){return x.role==="spy";}).length;
   var civs = alivePlayers().filter(function(x){return x.role==="civil";}).length;
   if (spies === 0){ H.winner = "civil"; H.phase = "over"; }
@@ -499,10 +501,11 @@ function playAgain(){
 }
 /* 房主計時：發言時間到自動換下一位 */
 setInterval(function(){
-  if (me.isHost && H && H.phase === "speaking" && H.deadline && Date.now() >= H.deadline){
-    advanceSpeaker();
+  if (me.isHost && H && H.deadline && Date.now() >= H.deadline){
+    if (H.phase === "speaking") advanceSpeaker();
+    else if (H.phase === "voting") closeVote(); /* 10 秒到，沒投的人放棄投票權利 */
   }
-  if (screen === "room" && view && view.phase === "speaking") updateTimerUI();
+  if (screen === "room" && view && (view.phase === "speaking" || view.phase === "voting")) updateTimerUI();
 }, 250);
 
 /* ============ 客人邏輯 ============ */
@@ -532,6 +535,7 @@ function joinRoom(name, code){
         joined = true; clearTimeout(timer);
         var prevPhase = view && view.phase;
         view = msg.state; screen = "room";
+        if (view.now) clockOffset = view.now - Date.now();
         if (prevPhase !== view.phase){ myVote = null; wordShown = false; }
         render();
       } else if (msg.type === "chat"){
@@ -572,6 +576,7 @@ function joinRoom(name, code){
 }
 function sendToHost(msg){ if (hostConn && hostConn.open) { try{ hostConn.send(msg); }catch(e){} } }
 function destroyPeer(){
+  clockOffset = 0;
   resetVoice();
   try{ if (hostConn) hostConn.close(); }catch(e){}
   Object.keys(conns).forEach(function(k){ try{ conns[k].close(); }catch(e){} });
@@ -594,6 +599,7 @@ var errorRetryLabel = "重試";
 
 /* ============ 畫面 ============ */
 function render(){
+  applyDeadMicRule();
   var app = $("app");
   var prevInput = $("chat-input"), prevBox = $("chat-box");
   var chatWasFocused = !!(prevInput && document.activeElement === prevInput);
@@ -621,7 +627,8 @@ function render(){
     var inp = $("chat-input");
     if (inp){ inp.focus(); try{ inp.setSelectionRange(chatSel, chatSel); }catch(e){} }
   }
-  if (screen === "room" && view && view.phase === "speaking") updateTimerUI();
+  if (screen === "room" && view && (view.phase === "speaking" || view.phase === "voting")) updateTimerUI();
+  applyRemoteMuteRule();
   syncVoiceMesh();
 }
 function homeHTML(){
@@ -645,7 +652,8 @@ function homeHTML(){
   '<div class="card"><h2>怎麼玩</h2><ul class="rules">' +
     '<li>房主發牌後，每個人只在自己的手機上看到自己的詞；臥底拿到的詞和平民很像，但不一樣。</li>' +
     '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。</li>' +
-    '<li>描述完一起討論，再秘密投票淘汰最可疑的人（房主也可以直接淘汰）。</li>' +
+    '<li>所有人描述完後直接進入 10 秒投票，沒有共同討論時間；超過時間沒投，等於放棄投票權利。得票最多的人出局。</li>' +
+    '<li>出局的人不能再開麥克風說話，但可以繼續打字聊天。</li>' +
     '<li>臥底全部出局，平民勝；臥底人數等於平民，臥底勝。</li>' +
     '<li>進房間後可以開啟麥克風語音聊天，也可以打字聊天；第一次開麥克風時請按「允許」。</li>' +
   '</ul></div>';
@@ -654,8 +662,7 @@ function phaseLabel(){
   switch(view.phase){
     case "lobby": return "等待玩家加入";
     case "speaking": return "輪流描述";
-    case "discussion": return "自由討論";
-    case "voting": return "秘密投票";
+    case "voting": return "10 秒投票";
     case "reveal": return "公布結果";
     case "over": return "遊戲結束";
   }
@@ -669,12 +676,14 @@ function playerCard(p){
   if (view.speakerId === p.id) cls += " speaking";
   var sub = "";
   if (p.isHost) sub = '<span class="badge host">房主</span>';
-  if (p.mic === "on") sub += ' <span class="badge">🎙️ 麥克風開</span>';
+  var deadInGame = !p.alive && (view.phase === "speaking" || view.phase === "voting" || view.phase === "reveal");
+  if (deadInGame) sub += ' <span class="badge">🔇 不能說話・只能打字</span>';
+  else if (p.mic === "on") sub += ' <span class="badge">🎙️ 麥克風開</span>';
   else if (p.mic === "muted") sub += ' <span class="badge">🔇 已靜音</span>';
   else if (p.mic === "listen") sub += ' <span class="badge">👂 只能聽</span>';
   if (!p.connected) sub += ' <span class="badge">斷線</span>';
   else if (view.phase === "voting" && p.alive) sub += ' <span class="badge">' + (p.hasVoted ? "已投票" : "投票中…") + '</span>';
-  else if (view.phase !== "lobby" && !p.alive) sub += ' <span class="badge">已出局</span>';
+  else if (!deadInGame && view.phase !== "lobby" && !p.alive) sub += ' <span class="badge">已出局</span>';
   var kick = (me.isHost && view.phase === "lobby" && !p.isHost)
     ? '<button class="kick" data-act="kick" data-id="' + esc(p.id) + '" aria-label="移除 ' + esc(p.name) + '">✕</button>' : "";
   return '<div class="' + cls + '" data-pid="' + esc(p.id) + '">' + kick +
@@ -692,7 +701,7 @@ function wordBoxHTML(){
       '<div class="w" id="wordtext">' + (wordShown ? esc(view.myWord) : "？？？") + '</div>' +
       '<div class="tip">' + (wordShown ? "放開就藏起來" : "長按這裡看你的詞，別讓別人看到") + '</div>' +
     '</div>' +
-    (view.myAlive ? "" : '<p class="hint center">你已經出局了，可以繼續看大家玩，但不要洩漏詞語喔。</p>') +
+    (view.myAlive ? "" : '<p class="hint center">你已經出局了，不能開麥克風說話，但可以繼續打字聊天；不要洩漏詞語喔。</p>') +
   '</div>';
 }
 function roomHTML(){
@@ -703,7 +712,6 @@ function roomHTML(){
 
   if (view.phase === "lobby") h += lobbyHTML();
   else if (view.phase === "speaking") h += speakingHTML();
-  else if (view.phase === "discussion") h += discussionHTML();
   else if (view.phase === "voting") h += votingHTML();
   else if (view.phase === "reveal") h += revealHTML();
   else if (view.phase === "over") h += overHTML();
@@ -758,33 +766,10 @@ function speakingHTML(){
   h += '<div class="card"><div class="timerwrap"><div class="timer" id="timer">30</div>' +
     '<div class="tbar"><i id="tbarfill" style="width:100%"></i></div></div>' +
     '<p class="bigmsg">' + (mine ? "🎤 輪到你了！描述你的詞" : "🎤 " + esc(sp ? sp.name : "") + " 描述中…") + '</p>' +
-    '<p class="hint center">用一句話描述你的詞，不能直接說出詞本身，也不要說得太明顯。</p>';
+    '<p class="hint center">用一句話描述你的詞，不能直接說出詞本身，也不要說得太明顯。所有人說完後直接進入 10 秒投票，沒有共同討論時間。</p>';
   if (mine && !me.isHost) h += '<button class="btn-teal mt" data-act="done-speaking">我說完了</button>';
   if (me.isHost) h += '<div class="row mt"><button class="btn-teal" data-act="next-speaker">下一位</button>' +
-    '<button class="btn-ghost" data-act="to-discussion">結束描述，進討論</button></div>';
-  h += '</div>';
-  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
-  return h;
-}
-function discussionHTML(){
-  var h = wordBoxHTML();
-  h += '<div class="card"><p class="bigmsg">大家討論一下，誰最可疑？</p>' +
-    '<p class="hint center">回想每個人的描述，找出詞和大家不一樣的人。討論好之後由房主開始投票。</p>';
-  if (me.isHost){
-    h += '<button class="btn-primary mt" data-act="start-vote">開始秘密投票</button>';
-    h += '<h2 class="mt" style="margin-top:22px">或由房主直接淘汰</h2><div class="elim-list">' +
-      view.players.filter(function(p){ return p.alive; }).map(function(p){
-        if (confirmElimId === p.id){
-          return '<div class="elim-row"><span class="nm">確定淘汰 ' + esc(p.name) + '？</span>' +
-            '<button class="btn-small btn-danger" data-act="elim-confirm" data-id="' + esc(p.id) + '">確定</button>' +
-            '<button class="btn-small btn-ghost" data-act="elim-cancel">取消</button></div>';
-        }
-        return '<div class="elim-row"><span class="nm">' + p.avatar + ' ' + esc(p.name) + (p.id===me.id?"（你）":"") + '</span>' +
-          '<button class="btn-small btn-danger" data-act="elim" data-id="' + esc(p.id) + '">淘汰</button></div>';
-      }).join("") + '</div>';
-  } else {
-    h += '<p class="hint center">等房主開始投票…</p>';
-  }
+    '<button class="btn-ghost" data-act="to-vote">結束描述，開始投票</button></div>';
   h += '</div>';
   h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
   return h;
@@ -793,7 +778,9 @@ function votingHTML(){
   var alive = view.players.filter(function(p){ return p.alive; });
   var voted = alive.filter(function(p){ return p.hasVoted; }).length;
   var h = wordBoxHTML();
-  h += '<div class="card"><h2>你覺得誰是臥底？</h2>';
+  h += '<div class="card"><div class="timerwrap"><div class="timer" id="timer">' + VOTE_SECONDS + '</div>' +
+    '<div class="tbar"><i id="tbarfill" style="width:100%"></i></div></div>' +
+    '<h2>你覺得誰是臥底？</h2>';
   if (view.myAlive){
     h += '<div class="vote-grid">' + alive.filter(function(p){ return p.id !== me.id; }).map(function(p){
       return '<button class="vote-btn' + (myVote===p.id ? " sel" : "") + '" data-act="vote" data-id="' + esc(p.id) + '">' +
@@ -801,12 +788,11 @@ function votingHTML(){
         (myVote===p.id ? '<div class="sub" style="color:var(--coral);font-weight:800;font-size:.8rem">已投給他</div>' : '') +
       '</button>';
     }).join("") + '</div>' +
-    '<p class="hint">點一下就投票，在大家都投完之前可以改。投票是秘密的，別人只看得到你投了沒。</p>';
+    '<p class="hint">10 秒內點一下就投票，時間到之前可以改；超過時間沒投，等於放棄投票權利。投票是秘密的，別人只看得到你投了沒。得票最多的人出局。</p>';
   } else {
     h += '<p class="hint">你已出局，這輪不能投票。</p>';
   }
   h += '<p class="bigmsg" style="font-size:1.05rem">已投票 ' + voted + ' / ' + alive.length + ' 人</p>';
-  if (me.isHost) h += '<button class="btn-ghost" data-act="close-vote">不等了，直接開票</button>';
   h += '</div>';
   h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
   return h;
@@ -822,7 +808,9 @@ function revealHTML(){
   var r = view.lastResult || {};
   var h = wordBoxHTML();
   h += '<div class="card center">';
-  if (r.kind === "tie"){
+  if (r.kind === "tie" && (!r.tally || !r.tally.length)){
+    h += '<p class="bigmsg">沒有人投票</p><p class="hint">這一輪沒有人出局。再描述一輪，記得在 10 秒內投票，超過時間等於放棄。</p>';
+  } else if (r.kind === "tie"){
     h += '<p class="bigmsg">平票！這一輪沒有人出局</p><p class="hint">再描述一輪，仔細聽誰的詞不一樣。</p>';
   } else {
     h += '<p class="bigmsg">' + esc(r.name) + ' 出局了</p>' +
@@ -855,13 +843,19 @@ function overHTML(){
 function updateTimerUI(){
   var t = $("timer"), bar = $("tbarfill");
   if (!t || !view || !view.deadline) return;
-  var remain = Math.max(0, view.deadline - Date.now());
+  var voting = view.phase === "voting";
+  var total = voting ? VOTE_SECONDS : SPEAK_SECONDS;
+  var remain = Math.max(0, view.deadline - (Date.now() + clockOffset));
   var sec = Math.ceil(remain/1000);
+  var lowAt = voting ? 3 : 5;
   t.textContent = sec;
-  t.classList.toggle("low", sec <= 5);
+  t.classList.toggle("low", sec <= lowAt);
   if (bar){
-    bar.style.width = Math.min(100, remain/(SPEAK_SECONDS*1000)*100) + "%";
-    bar.classList.toggle("low", sec <= 5);
+    bar.style.width = Math.min(100, remain/(total*1000)*100) + "%";
+    bar.classList.toggle("low", sec <= lowAt);
+  }
+  if (voting && remain <= 0){
+    document.querySelectorAll(".vote-btn").forEach(function(b){ b.disabled = true; });
   }
 }
 
@@ -945,21 +939,20 @@ function onAction(act, el){
     case "word-custom": H.wordMode = "custom"; broadcast(); break;
     case "start": startGame(); break;
     case "next-speaker": if (me.isHost) advanceSpeaker(); break;
-    case "to-discussion": if (me.isHost){ H.phase="discussion"; H.deadline=0; broadcast(); } break;
-    case "start-vote": if (me.isHost) startVote(); break;
-    case "close-vote": if (me.isHost) closeVote(); break;
-    case "elim": confirmElimId = id; render(); break;
-    case "elim-cancel": confirmElimId = null; render(); break;
-    case "elim-confirm": if (me.isHost) eliminate(id, null); break;
+    case "to-vote": if (me.isHost && H.phase === "speaking") startVote(); break;
     case "next-round": if (me.isHost) nextRound(); break;
     case "play-again": if (me.isHost) playAgain(); break;
     case "voice-enable": enableVoice(); break;
+    case "voice-listen": enableListenOnly(); break;
     case "voice-mute": toggleMute(); break;
     case "voice-disable": disableVoice(); break;
     case "chat-send": sendChat(); break;
     /* 客人 */
     case "done-speaking": sendToHost({type:"doneSpeaking"}); break;
     case "vote":
+      if (view && view.deadline && Date.now() + clockOffset >= view.deadline){
+        toast("投票時間到了，已經截止"); break;
+      }
       myVote = id;
       if (me.isHost){
         var voter = playerById(me.id), target = playerById(id);
@@ -976,11 +969,43 @@ function onAction(act, el){
 }
 
 /* ============ 語音聊天（WebRTC 網狀：每支手機直接互連）+ 文字聊天 ============ */
+/* 遊戲進行中出局的人不能開麥克風說話，但可以打字；遊戲結束/回大廳後恢復 */
+function inGamePhase(){ return view && (view.phase === "speaking" || view.phase === "voting" || view.phase === "reveal"); }
+function iAmEliminatedInGame(){ return !!(inGamePhase() && !view.myAlive); }
+function playerEliminatedInGame(p){ return !!(inGamePhase() && p && !p.alive); }
+function applyDeadMicRule(){
+  if (!iAmEliminatedInGame()){ deadMicNotified = false; return; }
+  if (voiceState === "on" && !micMuted){
+    micMuted = true;
+    if (localStream) localStream.getAudioTracks().forEach(function(t){ t.enabled = false; });
+    if (!deadMicNotified){ deadMicNotified = true; toast("你出局了，麥克風已關閉，可以打字聊天"); }
+    setTimeout(function(){ publishMicState(); }, 0);
+  }
+}
+function applyRemoteMuteRule(){
+  var holder = $("voice-audio");
+  if (!holder || !view) return;
+  holder.querySelectorAll("audio").forEach(function(el){
+    var pid = el.id.replace("voice-el-", "");
+    var p = view.players.filter(function(x){ return x.id === pid; })[0];
+    el.muted = playerEliminatedInGame(p);
+  });
+}
+function enableListenOnly(){
+  if (voiceState !== "off" && voiceState !== "denied") return;
+  ensureAudioCtx(); playAllRemote();
+  voiceState = "listen"; voiceError = "";
+  syncVoiceMesh(); publishMicState(); render();
+}
 function voiceChatHTML(){
   var remoteCount = Object.keys(remoteStreams).length;
   var h = '<div class="card"><h2>語音聊天</h2>';
-  if (voiceState === "denied" && voiceError) h += voiceError;
-  if (voiceState === "off"){
+  if (iAmEliminatedInGame()){
+    h += '<p class="voice-status">🔇 你已出局，不能開麥克風說話，但可以繼續打字聊天' +
+      (remoteCount ? '，也聽得到 ' + remoteCount + ' 人的聲音' : '') + '。</p>';
+    if (voiceState === "off" || voiceState === "denied")
+      h += '<button class="btn-voice-on" data-act="voice-listen">👂 開啟收聽（只能聽）</button>';
+  } else if (voiceState === "off"){
     h += '<p class="voice-status">還沒開啟麥克風，大家聽不到你講話。</p>' +
       '<button class="btn-voice-on" data-act="voice-enable">🎙️ 開啟語音（允許麥克風）</button>' +
       '<p class="hint">第一次開啟時手機會跳出麥克風權限，請按「允許」。不想講話也可以用下面的文字聊天。</p>';
@@ -998,6 +1023,7 @@ function voiceChatHTML(){
       '<button class="btn-voice-on" data-act="voice-mute">🎙️ 取消靜音</button>' +
       '<button class="btn-ghost mt" data-act="voice-disable">關閉麥克風（只能聽）</button>';
   } else { /* listen / denied */
+    if (voiceState === "denied" && voiceError) h += voiceError;
     h += '<p class="voice-status">👂 目前只能聽、不能講' +
       (remoteCount ? '（已連上 ' + remoteCount + ' 人的語音）' : '') + '。文字聊天照常可用。</p>' +
       '<button class="btn-voice-on" data-act="voice-enable">🎙️ 重新開啟麥克風</button>';
@@ -1128,6 +1154,7 @@ function micDeniedHTML(kind){
     '開啟前你還是聽得到大家講話，也可以用文字聊天。</div>';
 }
 function enableVoice(){
+  if (iAmEliminatedInGame()){ toast("你已出局，不能開麥克風說話，可以打字聊天"); return; }
   ensureAudioCtx(); playAllRemote();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     voiceState = "denied"; voiceError = micDeniedHTML("unsupported");
@@ -1150,6 +1177,7 @@ function enableVoice(){
 }
 function toggleMute(){
   if (voiceState !== "on" || !localStream) return;
+  if (iAmEliminatedInGame() && micMuted){ toast("你已出局，不能開麥克風說話，可以打字聊天"); return; }
   micMuted = !micMuted;
   localStream.getAudioTracks().forEach(function(t){ t.enabled = !micMuted; });
   publishMicState(); render();
@@ -1215,6 +1243,8 @@ function attachRemoteStream(remoteId, stream){
       holder.appendChild(el);
     }
     if (el.srcObject !== stream) el.srcObject = stream;
+    var rp = view ? view.players.filter(function(x){ return x.id === remoteId; })[0] : null;
+    el.muted = playerEliminatedInGame(rp);
     var pr = el.play(); if (pr && pr.catch) pr.catch(function(){});
   }
   setupAnalyser(remoteId, stream);
@@ -1276,7 +1306,8 @@ setInterval(function(){
     var card = document.querySelector('[data-pid="' + id + '"]');
     if (!card) return;
     var talking = false;
-    if (!(id === me.id && micMuted)){
+    var tp = view.players.filter(function(x){ return x.id === id; })[0];
+    if (!(id === me.id && micMuted) && !playerEliminatedInGame(tp)){
       var data = new Uint8Array(an.fftSize);
       an.getByteTimeDomainData(data);
       var sum = 0;
