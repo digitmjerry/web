@@ -90,11 +90,12 @@
     content:""; position:absolute; top:5%; left:9%; width:46%; height:30%;
     border-radius:50%; background:rgba(255,255,255,.5); transform:rotate(-18deg);
   }
-  .ava::after{
-    content:""; position:absolute; left:6%; right:6%; bottom:11%; height:20%;
-    background:
-      radial-gradient(circle at 13% 50%, rgba(255,105,135,.55) 0 17%, transparent 18%),
-      radial-gradient(circle at 87% 50%, rgba(255,105,135,.55) 0 17%, transparent 18%);
+  .ava img, .spec-ava img, .modal-ava img, .entry-ava img, .msg-ava img, .avatar-opt-face img{
+    width:100%; height:100%; display:block; object-fit:cover; border-radius:50%;
+  }
+  .ava svg.avatar-face, .spec-ava svg.avatar-face, .modal-ava svg.avatar-face,
+  .entry-ava svg.avatar-face, .msg-ava svg.avatar-face, .avatar-opt-face svg.avatar-face{
+    width:100%; height:100%; display:block; border-radius:50%;
   }
   .seat-badge{
     position:absolute; z-index:5; top:-6px; left:-8px;
@@ -198,7 +199,7 @@
   /* empty seat placeholder */
   .pcard.empty-seat{ opacity:.32; }
   .pcard.empty-seat .ava{ background:transparent; border:2px dashed #4a5468; box-shadow:none; }
-  .pcard.empty-seat .ava::before, .pcard.empty-seat .ava::after{ display:none; }
+  .pcard.empty-seat .ava::before{ display:none; }
   .pcard.empty-seat .seat-badge{ background:#232936; color:var(--sub); border-color:#4a5468; box-shadow:none; }
   .pcard.empty-seat .name{ color:var(--sub); font-size:.72rem; }
 
@@ -223,6 +224,14 @@
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom;
   }
   .msg.self-msg b{ color:var(--amber); }
+  .msg.has-ava{ display:flex; gap:7px; align-items:flex-start; }
+  .msg-ava{
+    flex:none; width:27px; height:27px; border-radius:50%; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+    font-size:.8rem; font-weight:900; color:#141922;
+    border:2px solid rgba(255,255,255,.85); margin-top:1px;
+  }
+  .msg-body{ flex:1 1 auto; min-width:0; }
   .msg.desc{ background:#1a2436; }
   .msg.desc b{ color:var(--amber); max-width:10em; }
   .msg.sys{ color:var(--sub); font-size:.78rem; text-align:center; background:none; padding:2px; }
@@ -347,6 +356,7 @@
     border:2px solid rgba(255,255,255,.92);
     box-shadow:0 3px 8px rgba(0,0,0,.35), inset 0 -5px 8px rgba(0,0,0,.14);
   }
+  .spec-ava>img, .spec-ava>svg.avatar-face{ position:absolute; inset:0; }
   .spec-ava .no-type-ico{
     position:absolute; right:-7px; bottom:-5px;
     width:19px; height:19px; border-radius:50%;
@@ -396,6 +406,7 @@
   .modal h2{ font-size:1.18rem; font-weight:900; line-height:1.35; }
   .modal .who{ margin-top:4px; font-size:.95rem; font-weight:700; color:var(--sub); }
   .modal-ava{
+    position:relative; overflow:hidden;
     width:58px; height:58px; margin:0 auto 10px; border-radius:50%;
     display:flex; align-items:center; justify-content:center;
     font-size:1.5rem; font-weight:900; color:#141922;
@@ -475,6 +486,7 @@
     padding:24px 22px 20px; box-shadow:0 22px 50px rgba(0,0,0,.45);
   }
   .entry-ava{
+    position:relative; overflow:hidden;
     width:72px; height:72px; margin:0 auto; border-radius:50%;
     display:flex; align-items:center; justify-content:center;
     font-size:1.9rem; font-weight:900; color:#141922; background:var(--amber);
@@ -497,6 +509,38 @@
   .entry-input.code{ text-transform:uppercase; letter-spacing:.35em; font-size:1.35rem; font-weight:900; }
   .entry-error{ margin-top:8px; min-height:1.35em; font-size:.88rem; font-weight:700; line-height:1.35; color:#ffb3ae; }
   .entry-hint{ margin-top:2px; font-size:.82rem; color:var(--sub); }
+  .avatar-grid{ display:grid; grid-template-columns:repeat(5,1fr); gap:8px 6px; margin-top:9px; }
+  .avatar-opt{
+    position:relative; background:none; border:none; color:var(--sub);
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    padding:2px 0 0; font-size:.72rem; font-weight:700; line-height:1.2;
+  }
+  .avatar-opt-face{
+    width:100%; max-width:54px; aspect-ratio:1; border-radius:50%; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+    border:3px solid rgba(255,255,255,.22);
+    box-shadow:0 4px 10px rgba(0,0,0,.3), inset 0 -5px 8px rgba(0,0,0,.12);
+    color:var(--sub);
+  }
+  .avatar-opt-face svg{ width:100%; height:100%; display:block; }
+  .avatar-opt.photo-opt .avatar-opt-face{ border-style:dashed; border-color:#4a5468; background:var(--panel2); }
+  .avatar-opt.photo-opt .avatar-opt-face svg{ width:23px; height:23px; }
+  .avatar-opt.photo-opt.has-photo .avatar-opt-face{ border-style:solid; border-color:rgba(255,255,255,.22); }
+  .avatar-opt.sel{ color:var(--amber); }
+  .avatar-opt.sel .avatar-opt-face{
+    border-color:var(--amber);
+    box-shadow:0 0 0 2px var(--panel), 0 0 0 5px var(--amber), 0 4px 10px rgba(0,0,0,.3);
+  }
+  .avatar-opt.sel::after{
+    content:"✓"; position:absolute; top:-3px; right:1px; z-index:2;
+    width:19px; height:19px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--amber); color:var(--amber-ink);
+    font-size:.72rem; font-weight:900; line-height:1;
+    border:2px solid var(--panel); box-shadow:0 2px 6px rgba(0,0,0,.45);
+  }
+  .avatar-opt:active{ transform:scale(.95); }
+  @media (prefers-reduced-motion: reduce){ .avatar-opt:active{ transform:none; } }
   .entry-submit{
     width:100%; margin-top:14px; border:none; border-radius:14px;
     background:var(--amber); color:var(--amber-ink);
@@ -597,11 +641,22 @@ var WORD_PAIRS = [
 ["春天","秋天"],["早上","晚上"],["游泳","潛水"],["跑步","散步"],["足球","籃球"]
 ];
 var SEAT_COLORS = ["#f5b83d","#4f9cf9","#f28bb4","#9b8cf2","#3ecf7a","#ffb454","#4fd1c5","#f26d6d","#5ec8e6","#e88fd0","#a3d653","#26a69a"];
+/* 預設頭像：進房前選一個，或用自己的照片；進房後不能改 */
+var AVATARS = [
+ { id:"cat", label:"貓咪", bg:"#ffb454", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M24 40 L19 15 L42 27 Z" fill="#e07b2a"/><path d="M76 40 L81 15 L58 27 Z" fill="#e07b2a"/><path d="M26 34 L23 21 L36 28 Z" fill="#ffb3c1"/><path d="M74 34 L77 21 L64 28 Z" fill="#ffb3c1"/><ellipse cx="50" cy="57" rx="31" ry="27" fill="#fff3e0"/><path d="M40 34 v7 M50 32 v8 M60 34 v7" stroke="#e07b2a" stroke-width="3.4" stroke-linecap="round"/><circle cx="39" cy="55" r="3.6" fill="#33302b"/><circle cx="61" cy="55" r="3.6" fill="#33302b"/><path d="M46 63 h8 l-4 5 Z" fill="#f2789f"/><path d="M50 68 q0 5 -7 4 M50 68 q0 5 7 4" fill="none" stroke="#33302b" stroke-width="2.6" stroke-linecap="round"/><path d="M14 60 l13 2 M15 70 l12 -2 M86 60 l-13 2 M85 70 l-12 -2" stroke="#c98d5e" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="30" cy="67" rx="6" ry="3.6" fill="#ff9eb5" opacity=".65"/><ellipse cx="70" cy="67" rx="6" ry="3.6" fill="#ff9eb5" opacity=".65"/></svg>' },
+ { id:"dog", label:"小狗", bg:"#8fd0ff", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><ellipse cx="20" cy="48" rx="11" ry="22" fill="#8a5a33" transform="rotate(14 20 48)"/><ellipse cx="80" cy="48" rx="11" ry="22" fill="#8a5a33" transform="rotate(-14 80 48)"/><ellipse cx="50" cy="55" rx="30" ry="28" fill="#fff7ea"/><ellipse cx="64" cy="47" rx="12" ry="11" fill="#e8b07d"/><circle cx="39" cy="51" r="3.8" fill="#33302b"/><circle cx="62" cy="51" r="3.8" fill="#33302b"/><ellipse cx="50" cy="66" rx="15" ry="11" fill="#ffe3c2"/><ellipse cx="50" cy="61" rx="6" ry="4.4" fill="#33302b"/><path d="M50 65 v4 M50 69 q-6 5 -11 1 M50 69 q6 5 11 1" fill="none" stroke="#33302b" stroke-width="2.6" stroke-linecap="round"/><path d="M44 74 h12 v5 a6 6 0 0 1 -12 0 Z" fill="#ff8fab"/><ellipse cx="29" cy="64" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".6"/><ellipse cx="71" cy="64" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".6"/></svg>' },
+ { id:"bear", label:"熊熊", bg:"#b8e3c5", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="27" cy="28" r="13" fill="#a9713f"/><circle cx="73" cy="28" r="13" fill="#a9713f"/><circle cx="27" cy="28" r="6.5" fill="#e8c39a"/><circle cx="73" cy="28" r="6.5" fill="#e8c39a"/><ellipse cx="50" cy="57" rx="31" ry="28" fill="#b07a4f"/><circle cx="39" cy="53" r="3.8" fill="#2e2118"/><circle cx="61" cy="53" r="3.8" fill="#2e2118"/><ellipse cx="50" cy="68" rx="15" ry="11" fill="#ecd3ae"/><ellipse cx="50" cy="63" rx="6" ry="4.4" fill="#2e2118"/><path d="M50 67 v4 M50 71 q-6 5 -11 1 M50 71 q6 5 11 1" fill="none" stroke="#2e2118" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="29" cy="65" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".55"/><ellipse cx="71" cy="65" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".55"/></svg>' },
+ { id:"rabbit", label:"兔子", bg:"#ffd6e8", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><ellipse cx="36" cy="24" rx="9" ry="22" fill="#ffffff" transform="rotate(-9 36 24)"/><ellipse cx="64" cy="24" rx="9" ry="22" fill="#ffffff" transform="rotate(9 64 24)"/><ellipse cx="36" cy="26" rx="4.4" ry="15" fill="#ffb3c9" transform="rotate(-9 36 26)"/><ellipse cx="64" cy="26" rx="4.4" ry="15" fill="#ffb3c9" transform="rotate(9 64 26)"/><ellipse cx="50" cy="62" rx="29" ry="25" fill="#ffffff"/><circle cx="40" cy="59" r="3.6" fill="#33302b"/><circle cx="60" cy="59" r="3.6" fill="#33302b"/><path d="M46 66 h8 l-4 5 Z" fill="#f2789f"/><path d="M50 71 v3" stroke="#33302b" stroke-width="2.4" stroke-linecap="round"/><rect x="44" y="74" width="12" height="8" rx="2" fill="#ffffff" stroke="#e3c7d4" stroke-width="1.6"/><path d="M50 74 v8" stroke="#e3c7d4" stroke-width="1.6"/><ellipse cx="31" cy="69" rx="6" ry="3.6" fill="#ff9eb5" opacity=".7"/><ellipse cx="69" cy="69" rx="6" ry="3.6" fill="#ff9eb5" opacity=".7"/></svg>' },
+ { id:"panda", label:"熊貓", bg:"#cdeac0", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="27" cy="29" r="13" fill="#33383f"/><circle cx="73" cy="29" r="13" fill="#33383f"/><ellipse cx="50" cy="57" rx="31" ry="28" fill="#ffffff"/><ellipse cx="38" cy="52" rx="8" ry="11" fill="#33383f" transform="rotate(-18 38 52)"/><ellipse cx="62" cy="52" rx="8" ry="11" fill="#33383f" transform="rotate(18 62 52)"/><circle cx="39" cy="51" r="3" fill="#ffffff"/><circle cx="61" cy="51" r="3" fill="#ffffff"/><ellipse cx="50" cy="64" rx="5.4" ry="4" fill="#33383f"/><path d="M50 68 v3 M50 71 q-6 5 -11 1 M50 71 q6 5 11 1" fill="none" stroke="#33383f" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="29" cy="66" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".6"/><ellipse cx="71" cy="66" rx="5.6" ry="3.4" fill="#ff9eb5" opacity=".6"/></svg>' },
+ { id:"fox", label:"狐狸", bg:"#ffc4a3", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M23 42 L17 13 L44 27 Z" fill="#e86a2a"/><path d="M77 42 L83 13 L56 27 Z" fill="#e86a2a"/><path d="M25 35 L22 20 L37 28 Z" fill="#5b3a2a"/><path d="M75 35 L78 20 L63 28 Z" fill="#5b3a2a"/><ellipse cx="50" cy="57" rx="31" ry="27" fill="#f58a3c"/><path d="M22 58 q10 24 28 26 q18 -2 28 -26 q-9 9 -17 4 q-11 -6 -22 0 q-8 5 -17 -4 Z" fill="#fff4e6"/><circle cx="39" cy="53" r="3.7" fill="#33302b"/><circle cx="61" cy="53" r="3.7" fill="#33302b"/><ellipse cx="50" cy="68" rx="5.6" ry="4.2" fill="#33302b"/><path d="M50 72 q-5 5 -10 2 M50 72 q5 5 10 2" fill="none" stroke="#33302b" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="29" cy="63" rx="5.4" ry="3.2" fill="#ff8fab" opacity=".65"/><ellipse cx="71" cy="63" rx="5.4" ry="3.2" fill="#ff8fab" opacity=".65"/></svg>' },
+ { id:"frog", label:"青蛙", bg:"#dff3c2", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="33" cy="33" r="13" fill="#69b84d"/><circle cx="67" cy="33" r="13" fill="#69b84d"/><circle cx="33" cy="32" r="8.6" fill="#ffffff"/><circle cx="67" cy="32" r="8.6" fill="#ffffff"/><circle cx="33" cy="33" r="4" fill="#26331f"/><circle cx="67" cy="33" r="4" fill="#26331f"/><ellipse cx="50" cy="62" rx="32" ry="25" fill="#7bc950"/><ellipse cx="50" cy="73" rx="18" ry="11" fill="#eaf7c8"/><path d="M34 62 q16 13 32 0" fill="none" stroke="#33551f" stroke-width="3" stroke-linecap="round"/><circle cx="45" cy="56" r="1.8" fill="#33551f"/><circle cx="55" cy="56" r="1.8" fill="#33551f"/><ellipse cx="28" cy="66" rx="6" ry="3.6" fill="#ff9eb5" opacity=".7"/><ellipse cx="72" cy="66" rx="6" ry="3.6" fill="#ff9eb5" opacity=".7"/></svg>' },
+ { id:"pig", label:"小豬", bg:"#e5d4ff", svg:'<svg class="avatar-face" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M27 38 L22 18 L42 27 Z" fill="#f49ac1"/><path d="M73 38 L78 18 L58 27 Z" fill="#f49ac1"/><path d="M29 33 L26 23 L37 28 Z" fill="#ffd1e3"/><path d="M71 33 L74 23 L63 28 Z" fill="#ffd1e3"/><ellipse cx="50" cy="57" rx="31" ry="27" fill="#ffb7d1"/><circle cx="39" cy="52" r="3.7" fill="#3a2a32"/><circle cx="61" cy="52" r="3.7" fill="#3a2a32"/><ellipse cx="50" cy="66" rx="13" ry="9.5" fill="#ff8fb8"/><ellipse cx="45" cy="66" rx="2.6" ry="4" fill="#c94f7c"/><ellipse cx="55" cy="66" rx="2.6" ry="4" fill="#c94f7c"/><path d="M42 79 q8 5 16 0" fill="none" stroke="#c94f7c" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="29" cy="64" rx="5.8" ry="3.5" fill="#ff7fab" opacity=".65"/><ellipse cx="71" cy="64" rx="5.8" ry="3.5" fill="#ff7fab" opacity=".65"/></svg>' }
+];
 var MAX_SEATED = 12, MAX_TOTAL = 16, MIN_PLAYERS = 4, SPEAK_SECONDS = 30, VOTE_SECONDS = 10, READY_SECONDS = 30, KICK_MS = 10*60*1000;
 var PEER_PREFIX = "shuiwodi-";
 
 /* ============ 全域狀態 ============ */
-var me = { name:"", id:null, isHost:false };
+var me = { name:"", id:null, isHost:false, avatar:null };
 var peer = null, hostConn = null;
 var conns = {};
 var view = null;
@@ -611,6 +666,7 @@ var myVote = null, voteSel = null, voteModalOpen = false, lastPhase = null;
 var clockOffset = 0;
 var joinCodePrefill = "";
 var homeName = "", homeCode = "", homeNameError = "";
+var homeAvatar = { kind:"preset", id:"cat" }, homePhoto = "", homeAvatarError = "";
 var chatMessages = [], chatDraft = "", forceChatScroll = false;
 var voiceState = "off"; /* off | requesting | on | listen | denied */
 var micMuted = false, deafMode = false, voiceError = "", deadMicNotified = false;
@@ -645,8 +701,8 @@ function freshHostState(){
     lastResult:null, winner:null, pair:null
   };
 }
-function newPlayer(id, name, isHost, seat, spectating){
-  return { id:id, name:name, isHost:!!isHost, connected:true, seat:seat,
+function newPlayer(id, name, isHost, seat, spectating, avatar){
+  return { id:id, name:name, avatar:sanitizeAvatar(avatar), isHost:!!isHost, connected:true, seat:seat,
     spectating:!!spectating, carried:false, autoMoved:false, ready:false,
     alive:true, role:null, word:null, hasVoted:false, voteTarget:null,
     mic:"off", hostMuted:false, noType:false };
@@ -661,6 +717,34 @@ function toast(msg){
 }
 function lastChar(name){ name = String(name||""); return name ? name.charAt(name.length-1) : "？"; }
 function seatColor(seat){ return SEAT_COLORS[(Math.max(1,seat)-1) % SEAT_COLORS.length]; }
+function avatarById(id){ for (var i=0;i<AVATARS.length;i++) if (AVATARS[i].id===id) return AVATARS[i]; return null; }
+function sanitizeAvatar(a){
+  if (!a || typeof a !== "object") return null;
+  if (a.kind === "preset" && avatarById(a.id)) return { kind:"preset", id:a.id };
+  if (a.kind === "photo" && typeof a.src === "string" && a.src.length <= 30000 &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.src))
+    return { kind:"photo", src:a.src };
+  return null;
+}
+function currentAvatar(){
+  if (homeAvatar.kind === "photo" && homePhoto) return { kind:"photo", src:homePhoto };
+  return { kind:"preset", id:avatarById(homeAvatar.id) ? homeAvatar.id : "cat" };
+}
+function avatarBg(avatar, seat){
+  if (avatar && avatar.kind === "preset"){ var p = avatarById(avatar.id); if (p) return p.bg; }
+  if (avatar && avatar.kind === "photo") return "transparent";
+  return seatColor(seat || 1);
+}
+function avatarFaceHTML(avatar, name){
+  if (avatar && avatar.kind === "photo") return '<img src="' + avatar.src + '" alt="" />';
+  if (avatar && avatar.kind === "preset"){ var p = avatarById(avatar.id); if (p) return p.svg; }
+  return esc(lastChar(name));
+}
+function avatarOf(p){ return p ? (p.avatar || (p.id === me.id ? me.avatar : null)) : null; }
+function resetHomeIdentity(){
+  homeName = ""; homeNameError = "";
+  homeAvatar = { kind:"preset", id:"cat" }; homePhoto = ""; homeAvatarError = "";
+}
 function defaultUndercover(n){ if (n>=9) return 3; if (n>=7) return 2; return 1; }
 function seatedOf(list){ return list.filter(function(p){ return !p.spectating; }); }
 function seatedPlayers(){ return seatedOf(H.players); }
@@ -693,11 +777,11 @@ function snapshotFor(targetId){
     undercoverCount:effectiveUndercover(), undercoverAuto:H.undercoverSetting==null,
     wordMode:H.wordMode,
     players:H.players.map(function(p){
-      return { id:p.id, name:p.name, isHost:p.isHost, connected:p.connected, seat:p.seat,
+      return { id:p.id, name:p.name, avatar:p.avatar || null, isHost:p.isHost, connected:p.connected, seat:p.seat,
         spectating:p.spectating, carried:p.carried, autoMoved:p.autoMoved, ready:p.ready,
         alive:p.alive, hasVoted:p.hasVoted, mic:p.mic||"off", hostMuted:!!p.hostMuted, noType:!!p.noType };
     }),
-    kicked:H.kicked.map(function(k){ return { name:k.name, seat:k.seat, until:k.until }; }),
+    kicked:H.kicked.map(function(k){ return { name:k.name, avatar:k.avatar || null, seat:k.seat, until:k.until }; }),
     speakerId: H.phase==="speaking" ? H.speakerOrder[H.speakerIdx] : null,
     deadline: H.deadline, readyDeadline: H.readyDeadline,
     myWord: (target && !target.spectating && H.phase!=="lobby") ? target.word : null,
@@ -742,10 +826,10 @@ function resetRoomUI(){
   manageTarget = null; confirmState = null; voteModalOpen = false; voteSel = null; myVote = null;
   leaveArmed = false; lastPhase = null; prevMyNoType = false; prevMySpectating = false;
 }
-function createRoom(name, attempt){
+function createRoom(name, avatar, attempt){
   demoMode = false; clearDemoTimers();
   attempt = attempt || 0;
-  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ createRoom(name, attempt); }); return; }
+  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ createRoom(name, avatar, attempt); }); return; }
   screen = "connecting"; render();
   var code = makeCode();
   destroyPeer(); chatMessages = []; chatDraft = ""; resetRoomUI();
@@ -754,15 +838,15 @@ function createRoom(name, attempt){
   var settled = false;
   peer.on("open", function(id){
     settled = true;
-    me = { name:name, id:id, isHost:true };
+    me = { name:name, id:id, isHost:true, avatar:sanitizeAvatar(avatar) };
     H = freshHostState(); H.roomCode = code;
-    H.players.push(newPlayer(id, name, true, 1, false));
+    H.players.push(newPlayer(id, name, true, 1, false, avatar));
     screen = "room"; broadcast();
   });
   peer.on("connection", function(conn){ hostAccept(conn); });
   peer.on("error", function(err){
-    if (err && err.type === "unavailable-id" && attempt < 6){ createRoom(name, attempt+1); return; }
-    if (!settled) showError("開房間失敗：連不上連線服務。請確認網路後再試一次。", function(){ createRoom(name); });
+    if (err && err.type === "unavailable-id" && attempt < 6){ createRoom(name, avatar, attempt+1); return; }
+    if (!settled) showError("開房間失敗：連不上連線服務。請確認網路後再試一次。", function(){ createRoom(name, avatar); });
     else toast("連線服務暫時中斷，朋友可能加不進來，請檢查網路");
   });
   peer.on("disconnected", function(){ try{ peer.reconnect(); }catch(e){} });
@@ -821,7 +905,7 @@ function hostOnMessage(conn, msg){
     var seat = null, spectating = false;
     if (H.phase === "lobby" && seatedPlayers().length < MAX_SEATED) seat = freeSeat(MAX_SEATED);
     if (seat == null){ spectating = true; seat = freeSeat(99); }
-    var np = newPlayer(conn.peer, name, false, seat, spectating);
+    var np = newPlayer(conn.peer, name, false, seat, spectating, msg.avatar);
     H.players.push(np);
     conns[conn.peer] = conn;
     try{ conn.send({type:"chatHistory", messages:chatMessages.slice(-60)}); }catch(e){}
@@ -1112,7 +1196,7 @@ function hostKick(p){
   var seat = p.seat, name = p.name;
   H.players = H.players.filter(function(x){ return x.id !== p.id; });
   H.kicked = H.kicked.filter(function(k){ return k.name !== name; });
-  H.kicked.push({ name:name, seat:seat, until:Date.now() + KICK_MS });
+  H.kicked.push({ name:name, avatar:p.avatar || null, seat:seat, until:Date.now() + KICK_MS });
   var c = conns[p.id];
   if (c){
     try{ c.send({type:"reject", reason:"你被房主踢出房間，10 分鐘內不能再進入。"}); }catch(e){}
@@ -1146,9 +1230,9 @@ setInterval(function(){
 }, 250);
 
 /* ============ 客人邏輯 ============ */
-function joinRoom(name, code){
+function joinRoom(name, code, avatar){
   demoMode = false; clearDemoTimers();
-  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ joinRoom(name, code); }); return; }
+  if (typeof Peer === "undefined"){ ensurePeerJs(function(){ joinRoom(name, code, avatar); }); return; }
   screen = "connecting"; render();
   destroyPeer(); chatMessages = []; chatDraft = ""; resetRoomUI();
   peer = new Peer();
@@ -1158,18 +1242,21 @@ function joinRoom(name, code){
     if (!joined){
       timedOut = true;
       showError("連不上房間「" + code + "」。請確認房間碼沒打錯、房主還在房間裡，網路也正常，再重試一次。",
-        function(){ joinRoom(name, code); });
+        function(){ joinRoom(name, code, avatar); });
     }
   }, 15000);
   peer.on("open", function(id){
-    me = { name:name, id:id, isHost:false };
+    me = { name:name, id:id, isHost:false, avatar:sanitizeAvatar(avatar) };
     hostConn = peer.connect(PEER_PREFIX + code.toLowerCase(), { reliable:true });
-    hostConn.on("open", function(){ hostConn.send({ type:"join", name:name }); });
+    hostConn.on("open", function(){ hostConn.send({ type:"join", name:name, avatar:sanitizeAvatar(avatar) }); });
     hostConn.on("data", function(msg){
       if (!msg) return;
       if (msg.type === "state"){
         joined = true; clearTimeout(timer);
-        view = msg.state; screen = "room";
+        view = msg.state;
+        (view.players || []).forEach(function(p){ p.avatar = sanitizeAvatar(p.avatar); });
+        (view.kicked || []).forEach(function(k){ k.avatar = sanitizeAvatar(k.avatar); });
+        screen = "room";
         if (view.now) clockOffset = view.now - Date.now();
         render();
       } else if (msg.type === "chat"){
@@ -1190,13 +1277,13 @@ function joinRoom(name, code){
       resetVoice();
       if (joined && !timedOut){
         showError("和房主的連線中斷了（房主可能離開了房間）。可以重新加入，或回首頁自己開一間。",
-          function(){ joinRoom(name, code); });
+          function(){ joinRoom(name, code, avatar); });
       }
     });
     hostConn.on("error", function(){
       if (!joined && !rejected){
         clearTimeout(timer);
-        showError("連線失敗，請確認房間碼和網路後再試一次。", function(){ joinRoom(name, code); });
+        showError("連線失敗，請確認房間碼和網路後再試一次。", function(){ joinRoom(name, code, avatar); });
       }
     });
   });
@@ -1204,10 +1291,10 @@ function joinRoom(name, code){
     if (err && err.type === "peer-unavailable"){
       clearTimeout(timer);
       showError("找不到房間「" + code + "」。房間碼可能打錯，或房主已經離開了。確認後再試一次。",
-        function(){ joinRoom(name, code); });
+        function(){ joinRoom(name, code, avatar); });
     } else if (!joined && !rejected){
       clearTimeout(timer);
-      showError("連不上連線服務，請確認網路後再試一次。", function(){ joinRoom(name, code); });
+      showError("連不上連線服務，請確認網路後再試一次。", function(){ joinRoom(name, code, avatar); });
     }
   });
   peer.on("disconnected", function(){ try{ peer.reconnect(); }catch(e){} });
@@ -1227,8 +1314,8 @@ function leaveRoom(){
   if (!me.isHost) sendToHost({type:"leave"});
   destroyPeer();
   chatMessages = []; chatDraft = ""; resetRoomUI();
-  H = null; view = null; me = { name:"", id:null, isHost:false };
-  homeName = ""; homeNameError = "";
+  H = null; view = null; me = { name:"", id:null, isHost:false, avatar:null };
+  resetHomeIdentity();
   screen = "home"; render();
 }
 function showError(msg, retryFn, retryLabel){
@@ -1250,7 +1337,8 @@ var ICO = {
   noType:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/><line x1="4" y1="4" x2="20" y2="20"/></svg>',
   kick:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="22" y2="13"/><line x1="22" y1="8" x2="17" y2="13"/></svg>',
   chev:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
-  chevR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>'
+  chevR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>',
+  camera:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>'
 };
 
 /* ============ 畫面 ============ */
@@ -1321,16 +1409,32 @@ function homeHTML(){
   var invite = joinCodePrefill ?
     '<p class="tagline" style="margin-bottom:2px">朋友邀請你加入房間</p><div class="invite-code">' + esc(joinCodePrefill) + '</div>' : '';
   var preview = homeName.trim();
+  var chosen = currentAvatar();
+  var avatarOpts = AVATARS.map(function(a){
+    var sel = chosen.kind === "preset" && chosen.id === a.id;
+    return '<button type="button" class="avatar-opt' + (sel ? " sel" : "") + '" data-act="avatar-pick" data-avatar="' + a.id +
+      '" aria-pressed="' + sel + '" aria-label="選' + a.label + '頭像">' +
+      '<span class="avatar-opt-face" style="background:' + a.bg + '">' + a.svg + '</span><span>' + a.label + '</span></button>';
+  }).join("");
+  var photoSel = chosen.kind === "photo";
+  avatarOpts += '<button type="button" class="avatar-opt photo-opt' + (homePhoto ? " has-photo" : "") + (photoSel ? " sel" : "") +
+    '" data-act="avatar-photo" aria-pressed="' + photoSel + '" aria-label="用自己的照片當頭像，從相簿選一張或拍照">' +
+    '<span class="avatar-opt-face">' + (homePhoto ? '<img src="' + homePhoto + '" alt="" />' : ICO.camera) + '</span>' +
+    '<span>' + (homePhoto ? "我的照片" : "用照片") + '</span></button>';
   return '<div class="home-scroll">' +
   '<h1 class="logo">誰是<span class="spy">臥底</span></h1>' +
   '<p class="tagline">一人一支手機，不在同一個地方也能一起玩</p>' + invite +
   '<form class="entry-card" id="entryForm" novalidate>' +
-    '<div class="entry-ava" id="entryAva" aria-hidden="true">' + esc(preview ? lastChar(preview) : "？") + '</div>' +
+    '<div class="entry-ava" id="entryAva" style="background:' + avatarBg(chosen, 1) + '" aria-hidden="true">' + avatarFaceHTML(chosen, preview) + '</div>' +
     '<div class="entry-preview" id="entryPreview" aria-hidden="true">' + esc(preview) + '</div>' +
     '<label class="entry-label" for="myname">你的名字</label>' +
     '<input class="entry-input' + (homeNameError ? " invalid" : "") + '" id="myname" type="text" maxlength="30" autocomplete="off" placeholder="請輸入你的名字" value="' + esc(homeName) + '"' + (homeNameError ? ' aria-invalid="true"' : '') + ' />' +
     '<p class="entry-error" id="entryError" role="alert">' + esc(homeNameError) + '</p>' +
-    '<p class="entry-hint">進房後不能再改名字</p>' +
+    '<span class="entry-label" id="avatarLabel">選頭像</span>' +
+    '<div class="avatar-grid" role="group" aria-labelledby="avatarLabel">' + avatarOpts + '</div>' +
+    '<input type="file" id="avatarPhotoInput" accept="image/*" hidden aria-label="選一張照片當頭像" />' +
+    (homeAvatarError ? '<p class="entry-error" role="alert">' + esc(homeAvatarError) + '</p>' : '') +
+    '<p class="entry-hint" style="margin-top:10px">照片會裁成圓形，只在這個房間裡顯示。進房後不能再改名字和頭像。</p>' +
     '<button type="button" class="entry-submit" data-act="create">開房間（我是房主）</button>' +
     '<div class="or">或是加入朋友的房間</div>' +
     '<label class="entry-label" for="joincode">房間碼（6 碼）</label>' +
@@ -1341,7 +1445,7 @@ function homeHTML(){
     '<p class="entry-hint" style="margin-top:10px">試玩會有 5 位虛擬玩家陪你跑完整局，不用朋友在線，也不會開啟麥克風。</p>' +
   '</form>' +
   '<details class="rules"><summary>怎麼玩</summary><ul>' +
-    '<li>房主開房間後，把房間碼告訴朋友；朋友在自己的手機輸入名字和房間碼就能加入。座位最多 12 人，其他人可以圍觀。</li>' +
+    '<li>房主開房間後，把房間碼告訴朋友；朋友在自己的手機輸入名字、選好頭像（也可以用自己的照片）和房間碼就能加入，進房後名字和頭像都不能再改。座位最多 12 人，其他人可以圍觀。</li>' +
     '<li>進房後先按「準備」，全員準備後房主按「開始遊戲」。只剩一人未準備時會倒數 30 秒，沒準備的人會自動移到圍觀。</li>' +
     '<li>每個人只在自己的手機上看到自己的詞；臥底的詞和平民很像，但不一樣。4–12 人，臥底最多 3 人。</li>' +
     '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。描述時只有輪到的人能講話，其他人自動靜音；說完可按「我說完了」提早結束。</li>' +
@@ -1425,7 +1529,7 @@ function pcardHTML(p){
     (manageable ? "，點頭像管理" : "");
   var inner = '<span class="ava-wrap">' +
     '<span class="seat-badge" aria-hidden="true">' + p.seat + '</span>' +
-    '<span class="ava" style="background:' + seatColor(p.seat) + '">' + esc(lastChar(p.name)) + '</span>' +
+    '<span class="ava" style="background:' + avatarBg(avatarOf(p), p.seat) + '">' + avatarFaceHTML(avatarOf(p), p.name) + '</span>' +
     '<span class="count-ring" aria-hidden="true"><svg viewBox="0 0 100 100"><circle class="count-track" cx="50" cy="50" r="46"></circle><circle class="count-progress" cx="50" cy="50" r="46"></circle></svg></span>' +
     '<span class="count-badge" aria-hidden="true"></span>' +
     (votedBy.length ? '<span class="vote-tag" aria-hidden="true">' + votedBy.join(",") + '</span>' : '') +
@@ -1492,7 +1596,7 @@ function specListHTML(specs, kicked){
   rows.forEach(function(r){
     if (r.kind === "kicked"){
       var k = r.k;
-      var kInner = '<span class="spec-ava" style="background:' + seatColor(k.seat) + '" aria-hidden="true">' + esc(lastChar(k.name)) + '</span>' +
+      var kInner = '<span class="spec-ava" style="background:' + avatarBg(k.avatar, k.seat) + '" aria-hidden="true">' + avatarFaceHTML(k.avatar, k.name) + '</span>' +
         '<span class="spec-main"><span class="spec-top"><span class="seat">' + k.seat + ' 號</span>' +
         '<span class="spec-name">' + esc(k.name) + '</span></span>' +
         '<span class="spec-sub kicked" data-kicked-until="' + k.until + '" data-kicked-name="' + esc(k.name) + '">' +
@@ -1510,7 +1614,7 @@ function specListHTML(specs, kicked){
     if (p.autoMoved) sub += ' · 未準備，自動移到圍觀';
     else if (p.carried) sub += ' · 被房主抱到圍觀';
     if (p.noType) sub += ' · 不能在聊天室打字';
-    var inner = '<span class="spec-ava" style="background:' + seatColor(p.seat) + '" aria-hidden="true">' + esc(lastChar(p.name)) +
+    var inner = '<span class="spec-ava" style="background:' + avatarBg(avatarOf(p), p.seat) + '" aria-hidden="true">' + avatarFaceHTML(avatarOf(p), p.name) +
       (p.noType ? '<span class="no-type-ico">' + ICO.noType + '</span>' : '') + '</span>' +
       '<span class="spec-main"><span class="spec-top"><span class="seat">' + p.seat + ' 號</span>' +
       '<span class="spec-name">' + esc(p.name + (p.isHost ? "（房主）" : "")) + '</span>' +
@@ -1626,7 +1730,7 @@ function modalsHTML(){
       var k = (view.kicked || []).filter(function(x){ return x.name === manageTarget.name; })[0];
       if (k){
         h += '<div class="modal-backdrop" data-act="manage-backdrop"><div class="modal" role="dialog" aria-modal="true">' +
-          '<div class="modal-ava" style="background:' + seatColor(k.seat) + '" aria-hidden="true">' + esc(lastChar(k.name)) + '</div>' +
+          '<div class="modal-ava" style="background:' + avatarBg(k.avatar, k.seat) + '" aria-hidden="true">' + avatarFaceHTML(k.avatar, k.name) + '</div>' +
           '<h2>' + esc(k.name) + '</h2><p class="who">' + k.seat + ' 號 · 已踢出房間</p>' +
           '<p class="spec-status" data-kicked-until="' + k.until + '" data-kicked-name="' + esc(k.name) + '">已踢出，' + remainText(k.until) + '後可再進入</p>' +
           '<div class="spec-options">' +
@@ -1660,7 +1764,7 @@ function modalsHTML(){
           opts += noTypeOpt + kickOpt;
         }
         h += '<div class="modal-backdrop" data-act="manage-backdrop"><div class="modal" role="dialog" aria-modal="true">' +
-          '<div class="modal-ava" style="background:' + seatColor(tp.seat) + '" aria-hidden="true">' + esc(lastChar(tp.name)) + '</div>' +
+          '<div class="modal-ava" style="background:' + avatarBg(avatarOf(tp), tp.seat) + '" aria-hidden="true">' + avatarFaceHTML(avatarOf(tp), tp.name) + '</div>' +
           '<h2>' + esc(tp.name) + '</h2><p class="who">' + esc(who) + '</p>' +
           '<div class="spec-options">' + opts + '</div>' +
           '<div class="modal-btns"><button type="button" class="cancel" data-act="manage-cancel">取消</button></div>' +
@@ -1677,7 +1781,7 @@ function modalsHTML(){
         ? (undoing ? "確定要解除禁麥嗎？" : "確定要禁麥嗎？")
         : (undoing ? "確定要解除禁止打字嗎？" : "確定要禁止打字嗎？");
       h += '<div class="modal-backdrop" data-act="confirm-backdrop"><div class="modal" role="dialog" aria-modal="true">' +
-        '<div class="modal-ava" style="background:' + seatColor(cp.seat) + '" aria-hidden="true">' + esc(lastChar(cp.name)) + '</div>' +
+        '<div class="modal-ava" style="background:' + avatarBg(avatarOf(cp), cp.seat) + '" aria-hidden="true">' + avatarFaceHTML(avatarOf(cp), cp.name) + '</div>' +
         '<h2>' + title + '</h2><p class="who">' + cp.seat + ' 號 · ' + esc(cp.name) + '</p>' +
         '<div class="modal-btns"><button type="button" class="cancel" data-act="confirm-cancel">取消</button>' +
         '<button type="button" class="confirm' + (undoing ? " unban" : "") + '" data-act="confirm-yes">確認</button></div>' +
@@ -1753,8 +1857,7 @@ function bind(){
   if (nameInput) nameInput.addEventListener("input", function(){
     homeName = nameInput.value;
     var preview = homeName.trim();
-    var ava = $("entryAva"), prev = $("entryPreview"), err = $("entryError");
-    if (ava) ava.textContent = preview ? lastChar(preview) : "？";
+    var prev = $("entryPreview"), err = $("entryError");
     if (prev) prev.textContent = preview;
     if (err) err.textContent = "";
     nameInput.classList.remove("invalid");
@@ -1769,6 +1872,12 @@ function bind(){
     if (inp) inp.addEventListener("keydown", function(e){
       if (e.key === "Enter"){ e.preventDefault(); onAction(inp === codeInput ? "join" : (homeCode ? "join" : "create")); }
     });
+  });
+  var photoInput = $("avatarPhotoInput");
+  if (photoInput) photoInput.addEventListener("change", function(){
+    var f = photoInput.files && photoInput.files[0];
+    photoInput.value = "";
+    if (f) handleAvatarPhoto(f);
   });
   var chatForm = $("chatForm"), chatInput = $("chat-input");
   if (chatForm) chatForm.addEventListener("submit", function(e){ e.preventDefault(); sendChat(); });
@@ -1825,13 +1934,23 @@ function toggleDeaf(){
 function onAction(act, el){
   var id = el ? el.getAttribute("data-id") : null;
   switch(act){
-    case "demo-start": { var dn = readName(); if (dn) startDemo(dn); break; }
-    case "create": { var n = readName(); if (n) createRoom(n); break; }
+    case "demo-start": { var dn = readName(); if (dn) startDemo(dn, currentAvatar()); break; }
+    case "create": { var n = readName(); if (n) createRoom(n, currentAvatar()); break; }
     case "join": {
       var n2 = readName(); if (!n2) break;
       var code = homeCode.trim().toUpperCase();
       if (code.length !== 6){ toast("房間碼是 6 碼，再檢查一下"); var ci = $("joincode"); if (ci) ci.focus(); break; }
-      joinRoom(n2, code); break;
+      joinRoom(n2, code, currentAvatar()); break;
+    }
+    case "avatar-pick": {
+      var pickId = el ? el.getAttribute("data-avatar") : null;
+      if (avatarById(pickId)){ homeAvatar = { kind:"preset", id:pickId }; homeAvatarError = ""; render(); }
+      break;
+    }
+    case "avatar-photo": {
+      var pi = $("avatarPhotoInput");
+      if (pi) pi.click();
+      break;
     }
     case "retry": if (errorRetry) errorRetry(); break;
     case "home": screen = "home"; render(); break;
@@ -1984,8 +2103,12 @@ function chatBoxHTML(){
     if (m.system) return '<div class="msg sys">' + esc(m.text) + '</div>';
     var mine = m.fromId === me.id;
     var name = m.name + (m.spectating ? "（圍觀中）" : "");
-    return '<div class="msg' + (mine ? " self-msg" : "") + (m.kind === "desc" ? " desc" : "") + '">' +
-      '<b title="' + esc(name) + '">' + esc(name) + '</b>：' + esc(m.text) + '</div>';
+    var sender = m.fromId ? vPlayer(m.fromId) : null;
+    var ava = sender ? avatarOf(sender) : (mine ? me.avatar : null);
+    return '<div class="msg has-ava' + (mine ? " self-msg" : "") + (m.kind === "desc" ? " desc" : "") + '">' +
+      '<span class="msg-ava" style="background:' + avatarBg(ava, m.seat || (sender ? sender.seat : 1)) + '" aria-hidden="true">' +
+        avatarFaceHTML(ava, m.name) + '</span>' +
+      '<span class="msg-body"><b title="' + esc(name) + '">' + esc(name) + '</b>：' + esc(m.text) + '</span></div>';
   }).join("");
 }
 function renderChatOnly(){
@@ -2028,6 +2151,65 @@ function sendChat(){
   if (me.isHost) hostBroadcastChat(m);
   else { appendChat(m); sendToHost({type:"chat", id:m.id, text:text}); }
   var inp2 = $("chat-input"); if (inp2) inp2.focus();
+}
+
+/* ============ 自己的照片頭像：裁成圓形小圖，只在房間裡顯示 ============ */
+function makeAvatarDataUrl(source, w, h){
+  var side = Math.min(w, h), sx = (w - side)/2, sy = (h - side)/2;
+  var sizes = [144, 128, 112, 96], qualities = [0.82, 0.76, 0.7, 0.64], out = "";
+  for (var i = 0; i < sizes.length; i++){
+    var c = document.createElement("canvas");
+    c.width = sizes[i]; c.height = sizes[i];
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, sizes[i], sizes[i]);
+    ctx.drawImage(source, sx, sy, side, side, 0, 0, sizes[i], sizes[i]);
+    out = c.toDataURL("image/jpeg", qualities[i]);
+    if (out.length <= 26000) return out;
+  }
+  return out;
+}
+function handleAvatarPhoto(file){
+  if (file.type && file.type.indexOf("image/") !== 0){
+    homeAvatarError = "請選一張照片";
+    render(); return;
+  }
+  homeAvatarError = "";
+  toast("處理照片中…");
+  var settled = false;
+  function fail(){
+    if (settled) return; settled = true;
+    homeAvatarError = "這張照片讀不出來，換一張 JPG 或 PNG 試試";
+    render();
+  }
+  function done(source, w, h, cleanup){
+    if (settled) return;
+    try{
+      var src = makeAvatarDataUrl(source, w, h);
+      if (!src || src.length > 30000) throw new Error("too big");
+      settled = true;
+      homePhoto = src;
+      homeAvatar = { kind:"photo" };
+      homeAvatarError = "";
+      render();
+      toast("已用這張照片當頭像");
+    } catch(e){ fail(); }
+    if (cleanup) cleanup();
+  }
+  function viaImage(){
+    var url = null;
+    try{ url = URL.createObjectURL(file); }catch(e){ fail(); return; }
+    var img = new Image();
+    img.onload = function(){ done(img, img.naturalWidth, img.naturalHeight, function(){ URL.revokeObjectURL(url); }); };
+    img.onerror = function(){ URL.revokeObjectURL(url); fail(); };
+    img.src = url;
+  }
+  if (window.createImageBitmap){
+    try{
+      createImageBitmap(file, { imageOrientation:"from-image" }).then(function(bmp){
+        done(bmp, bmp.width, bmp.height, function(){ if (bmp.close) bmp.close(); });
+      }).catch(function(){ if (!settled) viaImage(); });
+    } catch(e){ viaImage(); }
+  } else viaImage();
 }
 
 /* ============ 試玩模式：5 位虛擬玩家陪跑完整局（不連線、不開麥克風） ============ */
@@ -2075,7 +2257,7 @@ function demoBotChat(botId, text, kind){
     seat:bot.seat, spectating:bot.spectating, kind:kind || null,
     text:text, ts:Date.now(), system:false });
 }
-function startDemo(name){
+function startDemo(name, avatar){
   clearDemoTimers();
   destroyPeer();
   demoMode = true;
@@ -2083,11 +2265,13 @@ function startDemo(name){
   micMuted = false; deafMode = false; document.body.classList.remove("deaf");
   demoSpyId = null; demoTargetId = null; demoScenario = null;
   if (DEMO_BOT_NAMES.indexOf(name) >= 0) name = name + "（房主）";
-  me = { name:name, id:"demo-host", isHost:true };
+  me = { name:name, id:"demo-host", isHost:true, avatar:sanitizeAvatar(avatar) };
   H = freshHostState(); H.roomCode = "DEMO01";
-  H.players.push(newPlayer(me.id, name, true, 1, false));
+  H.players.push(newPlayer(me.id, name, true, 1, false, avatar));
+  var botAvatars = AVATARS.filter(function(a){ return !(avatar && avatar.kind === "preset" && avatar.id === a.id); });
   DEMO_BOT_NAMES.forEach(function(bn, i){
-    var p = newPlayer("demo-bot-"+(i+1), bn, false, i+2, false);
+    var p = newPlayer("demo-bot-"+(i+1), bn, false, i+2, false,
+      { kind:"preset", id:botAvatars[i % botAvatars.length].id });
     p.mic = "on";
     H.players.push(p);
   });
@@ -2128,8 +2312,8 @@ function exitDemo(){
   demoMode = false;
   demoSpyId = null; demoTargetId = null; demoScenario = null;
   H = null; view = null; chatMessages = []; chatDraft = ""; resetRoomUI();
-  me = { name:"", id:null, isHost:false };
-  homeName = ""; homeNameError = "";
+  me = { name:"", id:null, isHost:false, avatar:null };
+  resetHomeIdentity();
   screen = "home"; render();
   toast("已結束試玩");
 }
