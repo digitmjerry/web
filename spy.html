@@ -129,10 +129,33 @@
   }
   .toast.show{opacity:1}
   .rules{color:var(--muted);font-size:.92rem;line-height:1.75;margin:0;padding-left:1.25em}
+  .player.talking{border-color:var(--teal);box-shadow:0 0 0 3px rgba(10,166,166,.3)}
+  .voice-status{font-weight:800;line-height:1.55;margin:0 0 10px}
+  .voice-err{background:#ffe3e0;color:#8c1d12;border-radius:14px;padding:14px 16px;line-height:1.65;margin:0 0 12px;font-size:.94rem}
+  .voice-err b{display:block;margin-bottom:4px}
+  .voice-err ol{margin:6px 0 0;padding-left:1.3em}
+  @media (prefers-color-scheme: dark){.voice-err{background:#4a1f2b;color:#ffb4a8}}
+  .btn-voice-on{background:var(--teal);color:#fff;width:100%}
+  .btn-voice-on:hover:not(:disabled){background:var(--teal-d)}
+  .btn-voice-muted{background:var(--coral);color:#fff;width:100%}
+  .btn-voice-muted:hover:not(:disabled){background:var(--coral-d)}
+  .chat-divider{border:none;border-top:1px solid var(--line);margin:18px 0 14px}
+  .chat-box{max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 2px;scrollbar-width:thin}
+  .chat-empty{color:var(--muted);text-align:center;font-size:.92rem;padding:14px 0;margin:0}
+  .chat-msg{max-width:86%;align-self:flex-start;background:var(--bg);border:1.5px solid var(--line);border-radius:16px 16px 16px 4px;padding:8px 12px;line-height:1.5;word-break:break-word}
+  .chat-msg.mine{align-self:flex-end;background:var(--teal);border-color:var(--teal);color:#fff;border-radius:16px 16px 4px 16px}
+  .chat-msg .who{font-size:.78rem;font-weight:800;opacity:.75;margin-bottom:2px}
+  .chat-msg .txt{white-space:pre-wrap}
+  .chat-sys{align-self:center;color:var(--muted);font-size:.82rem;font-weight:700;text-align:center}
+  .chat-row{display:flex;gap:10px;margin-top:12px}
+  .chat-row input{flex:1;min-width:0}
+  .chat-row button{flex:none;width:auto;padding-left:22px;padding-right:22px}
+  #voice-audio{position:absolute;width:0;height:0;overflow:hidden}
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
+<div id="voice-audio" aria-hidden="true"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -175,6 +198,12 @@ var myVote = null;                         // 客人本機記住自己投了誰
 var confirmElimId = null;
 var wordShown = false;
 var joinCodePrefill = "";
+/* 語音 + 文字聊天狀態（不進遊戲狀態，換局不影響發牌/投票） */
+var chatMessages = [], chatDraft = "", forceChatScroll = false;
+var voiceState = "off"; /* off | requesting | on | listen | denied */
+var micMuted = false, voiceError = "";
+var localStream = null, silentStream = null, audioCtx = null;
+var mediaConns = {}, remoteStreams = {}, analysers = {};
 try {
   var q = new URLSearchParams(location.search).get("room");
   if (q) joinCodePrefill = q.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
@@ -228,7 +257,7 @@ function snapshotFor(targetId){
     wordMode:H.wordMode,
     players:H.players.map(function(p,idx){
       return { id:p.id, name:p.name, isHost:p.isHost, connected:p.connected, alive:p.alive,
-               hasVoted:p.hasVoted, avatar:AVATARS[idx%AVATARS.length] };
+               hasVoted:p.hasVoted, mic:p.mic||"off", avatar:AVATARS[idx%AVATARS.length] };
     }),
     speakerId: H.phase==="speaking" ? H.speakerOrder[H.speakerIdx] : null,
     speakerOrder: H.speakerOrder.slice(),
@@ -274,14 +303,15 @@ function createRoom(name, attempt){
   if (typeof Peer === "undefined"){ ensurePeerJs(function(){ createRoom(name, attempt); }); return; }
   screen = "connecting"; render();
   var code = makeCode();
-  destroyPeer();
+  destroyPeer(); chatMessages = [];
   peer = new Peer(PEER_PREFIX + code.toLowerCase());
+  setupVoiceCalls(peer);
   var settled = false;
   peer.on("open", function(id){
     settled = true;
     me = { name:name, id:id, isHost:true };
     H = freshHostState(); H.roomCode = code;
-    H.players.push({ id:id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null });
+    H.players.push({ id:id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off" });
     screen = "room"; broadcast();
   });
   peer.on("connection", function(conn){ hostAccept(conn); });
@@ -305,12 +335,15 @@ function hostOnDisconnect(pid){
   if (!H) return;
   var p = playerById(pid);
   if (p){
+    closeMedia(pid);
     if (H.phase === "lobby"){
       H.players = H.players.filter(function(x){ return x.id !== pid; });
       toast(p.name + " 離開了房間");
+      hostSystemChat(p.name + " 離開了房間");
     } else {
-      p.connected = false;
+      p.connected = false; p.mic = "off";
       toast(p.name + " 斷線了");
+      hostSystemChat(p.name + " 斷線了");
     }
     broadcast();
   }
@@ -326,6 +359,8 @@ function hostOnMessage(conn, msg){
       back.id = conn.peer; back.connected = true;
       conns[conn.peer] = conn;
       toast(name + " 重新連上來了");
+      try{ conn.send({type:"chatHistory", messages:chatMessages.slice(-50)}); }catch(e){}
+      hostSystemChat(name + " 重新連上來了");
       broadcast(); return;
     }
     if (H.phase !== "lobby"){ try{conn.send({type:"reject", reason:"這一局已經開始了，請等房主開下一局再加入。"});}catch(e){} return; }
@@ -333,9 +368,11 @@ function hostOnMessage(conn, msg){
     if (H.players.some(function(p){ return p.name === name; })){
       try{conn.send({type:"reject", reason:"房間裡已經有人叫「"+name+"」，換個名字再加入。"});}catch(e){} return;
     }
-    H.players.push({ id:conn.peer, name:name, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null });
+    H.players.push({ id:conn.peer, name:name, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off" });
     conns[conn.peer] = conn;
     toast(name + " 加入了房間");
+    try{ conn.send({type:"chatHistory", messages:chatMessages.slice(-50)}); }catch(e){}
+    hostSystemChat(name + " 加入了房間");
     broadcast();
   }
   else if (msg.type === "vote" && H.phase === "voting"){
@@ -349,6 +386,19 @@ function hostOnMessage(conn, msg){
   }
   else if (msg.type === "doneSpeaking" && H.phase === "speaking"){
     if (H.speakerOrder[H.speakerIdx] === conn.peer) advanceSpeaker();
+  }
+  else if (msg.type === "chat"){
+    var sender = playerById(conn.peer);
+    var text = String(msg.text||"").trim().slice(0,200);
+    if (sender && text){
+      hostBroadcastChat({ id:String(msg.id||"").slice(0,80) || ("m"+Date.now()+Math.random()),
+        fromId:conn.peer, name:sender.name, text:text, ts:Date.now(), system:false });
+    }
+  }
+  else if (msg.type === "mic"){
+    var mp = playerById(conn.peer);
+    var mv = ["on","muted","listen","off"].indexOf(msg.mic) >= 0 ? msg.mic : "off";
+    if (mp && mp.mic !== mv){ mp.mic = mv; broadcast(); }
   }
   else if (msg.type === "leave"){
     hostOnDisconnect(conn.peer);
@@ -459,8 +509,9 @@ setInterval(function(){
 function joinRoom(name, code){
   if (typeof Peer === "undefined"){ ensurePeerJs(function(){ joinRoom(name, code); }); return; }
   screen = "connecting"; render();
-  destroyPeer();
+  destroyPeer(); chatMessages = [];
   peer = new Peer();
+  setupVoiceCalls(peer);
   var joined = false, timedOut = false;
   var timer = setTimeout(function(){
     if (!joined){
@@ -483,12 +534,18 @@ function joinRoom(name, code){
         view = msg.state; screen = "room";
         if (prevPhase !== view.phase){ myVote = null; wordShown = false; }
         render();
+      } else if (msg.type === "chat"){
+        appendChat(msg.message);
+      } else if (msg.type === "chatHistory"){
+        (msg.messages||[]).forEach(function(m){ appendChat(m, true); });
+        forceChatScroll = true; renderChatOnly();
       } else if (msg.type === "reject"){
-        clearTimeout(timer);
+        clearTimeout(timer); resetVoice();
         showError(msg.reason, function(){ screen="home"; render(); }, "回首頁");
       }
     });
     hostConn.on("close", function(){
+      resetVoice();
       if (joined && !timedOut){
         showError("和房主的連線中斷了（房主可能離開了房間）。可以重新加入，或回首頁自己開一間。",
           function(){ joinRoom(name, code); });
@@ -515,6 +572,7 @@ function joinRoom(name, code){
 }
 function sendToHost(msg){ if (hostConn && hostConn.open) { try{ hostConn.send(msg); }catch(e){} } }
 function destroyPeer(){
+  resetVoice();
   try{ if (hostConn) hostConn.close(); }catch(e){}
   Object.keys(conns).forEach(function(k){ try{ conns[k].close(); }catch(e){} });
   conns = {}; hostConn = null;
@@ -524,6 +582,7 @@ function destroyPeer(){
 function leaveRoom(){
   if (!me.isHost) sendToHost({type:"leave"});
   destroyPeer();
+  chatMessages = []; chatDraft = "";
   H = null; view = null; me = { name:me.name, id:null, isHost:false };
   screen = "home"; render();
 }
@@ -536,6 +595,11 @@ var errorRetryLabel = "重試";
 /* ============ 畫面 ============ */
 function render(){
   var app = $("app");
+  var prevInput = $("chat-input"), prevBox = $("chat-box");
+  var chatWasFocused = !!(prevInput && document.activeElement === prevInput);
+  var chatSel = chatWasFocused ? prevInput.selectionStart : null;
+  var prevScroll = prevBox ? prevBox.scrollTop : null;
+  var wasNearBottom = prevBox ? (prevBox.scrollHeight - prevBox.scrollTop - prevBox.clientHeight < 60) : true;
   if (screen === "home") app.innerHTML = homeHTML();
   else if (screen === "connecting") app.innerHTML =
     '<h1 class="logo">誰是<span class="spy">臥底</span></h1><div class="spinner"></div>' +
@@ -547,7 +611,18 @@ function render(){
     '<button class="btn-ghost mt" data-act="home">回首頁</button>';
   else if (screen === "room" && view) app.innerHTML = roomHTML();
   bind();
+  var box = $("chat-box");
+  if (box){
+    if (forceChatScroll || wasNearBottom) box.scrollTop = box.scrollHeight;
+    else if (prevScroll != null) box.scrollTop = prevScroll;
+    forceChatScroll = false;
+  }
+  if (chatWasFocused){
+    var inp = $("chat-input");
+    if (inp){ inp.focus(); try{ inp.setSelectionRange(chatSel, chatSel); }catch(e){} }
+  }
   if (screen === "room" && view && view.phase === "speaking") updateTimerUI();
+  syncVoiceMesh();
 }
 function homeHTML(){
   var invite = joinCodePrefill ?
@@ -572,6 +647,7 @@ function homeHTML(){
     '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。</li>' +
     '<li>描述完一起討論，再秘密投票淘汰最可疑的人（房主也可以直接淘汰）。</li>' +
     '<li>臥底全部出局，平民勝；臥底人數等於平民，臥底勝。</li>' +
+    '<li>進房間後可以開啟麥克風語音聊天，也可以打字聊天；第一次開麥克風時請按「允許」。</li>' +
   '</ul></div>';
 }
 function phaseLabel(){
@@ -593,12 +669,15 @@ function playerCard(p){
   if (view.speakerId === p.id) cls += " speaking";
   var sub = "";
   if (p.isHost) sub = '<span class="badge host">房主</span>';
+  if (p.mic === "on") sub += ' <span class="badge">🎙️ 麥克風開</span>';
+  else if (p.mic === "muted") sub += ' <span class="badge">🔇 已靜音</span>';
+  else if (p.mic === "listen") sub += ' <span class="badge">👂 只能聽</span>';
   if (!p.connected) sub += ' <span class="badge">斷線</span>';
   else if (view.phase === "voting" && p.alive) sub += ' <span class="badge">' + (p.hasVoted ? "已投票" : "投票中…") + '</span>';
   else if (view.phase !== "lobby" && !p.alive) sub += ' <span class="badge">已出局</span>';
   var kick = (me.isHost && view.phase === "lobby" && !p.isHost)
     ? '<button class="kick" data-act="kick" data-id="' + esc(p.id) + '" aria-label="移除 ' + esc(p.name) + '">✕</button>' : "";
-  return '<div class="' + cls + '">' + kick +
+  return '<div class="' + cls + '" data-pid="' + esc(p.id) + '">' + kick +
     '<div class="ava">' + p.avatar + '</div>' +
     '<div class="nm">' + esc(p.name) + (p.id === me.id ? "（你）" : "") + '</div>' +
     '<div class="sub">' + sub + '</div></div>';
@@ -629,6 +708,7 @@ function roomHTML(){
   else if (view.phase === "reveal") h += revealHTML();
   else if (view.phase === "over") h += overHTML();
 
+  h += voiceChatHTML();
   h += '<button class="btn-ghost mt" data-act="leave">' + (me.isHost ? "解散房間" : "離開房間") + '</button>';
   return h;
 }
@@ -812,6 +892,13 @@ function bind(){
       if (e.key === "Enter"){ if (inp === codeInput) onAction("join"); else if (joinCodePrefill) onAction("join"); else onAction("create"); }
     });
   });
+  var chatInput = $("chat-input");
+  if (chatInput){
+    chatInput.addEventListener("input", function(){ chatDraft = chatInput.value; });
+    chatInput.addEventListener("keydown", function(e){
+      if (e.key === "Enter" && !e.isComposing){ e.preventDefault(); sendChat(); }
+    });
+  }
   var cwC = $("cw-civil"), cwU = $("cw-under");
   if (cwC) cwC.addEventListener("input", function(){ H.customCivil = cwC.value; });
   if (cwU) cwU.addEventListener("input", function(){ H.customUnder = cwU.value; });
@@ -845,8 +932,10 @@ function onAction(act, el){
     case "kick": {
       var c = conns[id];
       if (c){ try{ c.send({type:"reject", reason:"房主把你移出房間了。"}); }catch(e){} setTimeout(function(){ try{c.close();}catch(e){} }, 300); }
-      delete conns[id];
+      delete conns[id]; closeMedia(id);
+      var kicked = playerById(id);
       H.players = H.players.filter(function(p){ return p.id !== id; });
+      if (kicked) hostSystemChat(kicked.name + " 被房主移出房間");
       broadcast(); break;
     }
     case "spy-minus": H.undercoverSetting = Math.max(1, effectiveUndercover()-1); broadcast(); break;
@@ -864,6 +953,10 @@ function onAction(act, el){
     case "elim-confirm": if (me.isHost) eliminate(id, null); break;
     case "next-round": if (me.isHost) nextRound(); break;
     case "play-again": if (me.isHost) playAgain(); break;
+    case "voice-enable": enableVoice(); break;
+    case "voice-mute": toggleMute(); break;
+    case "voice-disable": disableVoice(); break;
+    case "chat-send": sendChat(); break;
     /* 客人 */
     case "done-speaking": sendToHost({type:"doneSpeaking"}); break;
     case "vote":
@@ -881,6 +974,319 @@ function onAction(act, el){
       break;
   }
 }
+
+/* ============ 語音聊天（WebRTC 網狀：每支手機直接互連）+ 文字聊天 ============ */
+function voiceChatHTML(){
+  var remoteCount = Object.keys(remoteStreams).length;
+  var h = '<div class="card"><h2>語音聊天</h2>';
+  if (voiceState === "denied" && voiceError) h += voiceError;
+  if (voiceState === "off"){
+    h += '<p class="voice-status">還沒開啟麥克風，大家聽不到你講話。</p>' +
+      '<button class="btn-voice-on" data-act="voice-enable">🎙️ 開啟語音（允許麥克風）</button>' +
+      '<p class="hint">第一次開啟時手機會跳出麥克風權限，請按「允許」。不想講話也可以用下面的文字聊天。</p>';
+  } else if (voiceState === "requesting"){
+    h += '<p class="voice-status">正在向手機請求麥克風權限…</p>' +
+      '<button class="btn-voice-on" disabled>請在跳出的視窗按「允許」</button>';
+  } else if (voiceState === "on" && !micMuted){
+    h += '<p class="voice-status">🎙️ 麥克風開啟中，大家聽得到你講話' +
+      (remoteCount ? '（已連上 ' + remoteCount + ' 人的語音）' : '（等其他人開啟語音）') + '。</p>' +
+      '<button class="btn-voice-muted" data-act="voice-mute">🔇 靜音</button>' +
+      '<button class="btn-ghost mt" data-act="voice-disable">關閉麥克風（只能聽）</button>';
+  } else if (voiceState === "on" && micMuted){
+    h += '<p class="voice-status">🔇 你已靜音，大家聽不到你' +
+      (remoteCount ? '，你聽得到 ' + remoteCount + ' 人的聲音' : '') + '。</p>' +
+      '<button class="btn-voice-on" data-act="voice-mute">🎙️ 取消靜音</button>' +
+      '<button class="btn-ghost mt" data-act="voice-disable">關閉麥克風（只能聽）</button>';
+  } else { /* listen / denied */
+    h += '<p class="voice-status">👂 目前只能聽、不能講' +
+      (remoteCount ? '（已連上 ' + remoteCount + ' 人的語音）' : '') + '。文字聊天照常可用。</p>' +
+      '<button class="btn-voice-on" data-act="voice-enable">🎙️ 重新開啟麥克風</button>';
+  }
+  h += '<hr class="chat-divider" /><h2>文字聊天</h2>' +
+    '<div class="chat-box" id="chat-box">' + chatBoxHTML() + '</div>' +
+    '<div class="chat-row">' +
+      '<input type="text" id="chat-input" maxlength="200" placeholder="打字給大家看…" value="' + esc(chatDraft) + '" autocomplete="off" enterkeyhint="send" />' +
+      '<button class="btn-teal" data-act="chat-send">送出</button>' +
+    '</div></div>';
+  return h;
+}
+function chatTime(ts){
+  var d = new Date(ts || Date.now());
+  var hh = d.getHours(), mm = d.getMinutes();
+  return (hh < 10 ? "0" : "") + hh + ":" + (mm < 10 ? "0" : "") + mm;
+}
+function chatBoxHTML(){
+  if (!chatMessages.length) return '<p class="chat-empty">還沒有訊息，打個招呼吧。</p>';
+  return chatMessages.map(function(m){
+    if (m.system) return '<div class="chat-sys">' + esc(m.text) + '</div>';
+    var mine = m.fromId === me.id;
+    return '<div class="chat-msg' + (mine ? " mine" : "") + '">' +
+      '<div class="who">' + esc(mine ? "你" : m.name) + '・' + chatTime(m.ts) + '</div>' +
+      '<div class="txt">' + esc(m.text) + '</div></div>';
+  }).join("");
+}
+function renderChatOnly(){
+  var box = $("chat-box");
+  if (box){ box.innerHTML = chatBoxHTML(); box.scrollTop = box.scrollHeight; }
+  else if (screen === "room") render();
+}
+function appendChat(m, quiet){
+  if (!m || !m.id) return;
+  for (var i = 0; i < chatMessages.length; i++) if (chatMessages[i].id === m.id) return;
+  var box = $("chat-box");
+  var nearBottom = !box || (box.scrollHeight - box.scrollTop - box.clientHeight < 60);
+  chatMessages.push(m);
+  if (chatMessages.length > 200) chatMessages = chatMessages.slice(-200);
+  if (quiet) return;
+  if (m.fromId === me.id || nearBottom) forceChatScroll = true;
+  renderChatOnly();
+}
+function hostBroadcastChat(m){
+  appendChat(m);
+  Object.keys(conns).forEach(function(pid){
+    var c = conns[pid];
+    if (c && c.open) { try{ c.send({type:"chat", message:m}); }catch(e){} }
+  });
+}
+function hostSystemChat(text){
+  if (!me.isHost) return;
+  hostBroadcastChat({ id:"sys"+Date.now()+Math.random(), fromId:null, name:"", text:text, ts:Date.now(), system:true });
+}
+function sendChat(){
+  var input = $("chat-input");
+  var text = (input ? input.value : chatDraft).trim().slice(0,200);
+  if (!text) return;
+  chatDraft = ""; if (input) input.value = "";
+  var m = { id:(me.id||"me")+"-"+Date.now()+"-"+Math.floor(Math.random()*1e6),
+            fromId:me.id, name:me.name, text:text, ts:Date.now(), system:false };
+  appendChat(m);
+  if (me.isHost) hostBroadcastChat(m);
+  else sendToHost({type:"chat", id:m.id, text:text});
+  var inp2 = $("chat-input"); if (inp2) inp2.focus();
+}
+function myMicValue(){
+  if (voiceState === "on") return micMuted ? "muted" : "on";
+  if (voiceState === "listen" || voiceState === "denied") return "listen";
+  return "off";
+}
+function publishMicState(){
+  var v = myMicValue();
+  if (me.isHost && H){
+    var p = playerById(me.id);
+    if (p && p.mic !== v){ p.mic = v; broadcast(); }
+  } else if (!me.isHost) {
+    sendToHost({type:"mic", mic:v});
+  }
+}
+function ensureAudioCtx(){
+  if (!audioCtx){
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { try{ audioCtx = new AC(); }catch(e){} }
+  }
+  if (audioCtx && audioCtx.state === "suspended") { try{ audioCtx.resume(); }catch(e){} }
+  return audioCtx;
+}
+function getSendStream(){
+  if (localStream) return localStream;
+  if (silentStream) return silentStream;
+  var ctx = ensureAudioCtx();
+  if (!ctx) return null;
+  try{
+    var dest = ctx.createMediaStreamDestination();
+    var osc = ctx.createOscillator(), gain = ctx.createGain();
+    gain.gain.value = 0; osc.connect(gain); gain.connect(dest); osc.start();
+    silentStream = dest.stream;
+  } catch(e){ return null; }
+  return silentStream;
+}
+function replaceSendTrack(stream){
+  var track = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
+  if (!track) return;
+  Object.keys(mediaConns).forEach(function(pid){
+    var pc = mediaConns[pid] && mediaConns[pid].peerConnection;
+    if (!pc || !pc.getSenders) return;
+    pc.getSenders().forEach(function(sender){
+      if (sender.track && sender.track.kind === "audio" && sender.replaceTrack){
+        try{ sender.replaceTrack(track); }catch(e){}
+      }
+    });
+  });
+}
+function micDeniedHTML(kind){
+  var steps;
+  if (kind === "unsupported"){
+    steps = '<li>請用手機的 Safari 或 Chrome 最新版開啟這個遊戲。</li>' +
+      '<li>不要在 LINE、Facebook 的內建瀏覽器裡開，內建瀏覽器常常不給麥克風。</li>' +
+      '<li>要用 https 開頭的連結開啟，麥克風才會被允許。</li>';
+  } else {
+    steps = '<li>iPhone：到「設定 → Safari（或你用的瀏覽器）→ 麥克風」，改成「允許」，再回來按重新開啟。</li>' +
+      '<li>Android：點網址列旁的鎖頭／設定圖示 → 權限 → 麥克風 → 允許，再回來按重新開啟。</li>' +
+      '<li>如果是在 LINE、Facebook 裡面開的，請改用 Safari 或 Chrome 開啟遊戲連結。</li>';
+  }
+  return '<div class="voice-err"><b>⚠️ 麥克風沒有開啟，大家聽不到你講話</b>' +
+    '你剛剛可能按了「不允許」，或瀏覽器擋住了麥克風。照下面做就能開啟：<ol>' + steps + '</ol>' +
+    '開啟前你還是聽得到大家講話，也可以用文字聊天。</div>';
+}
+function enableVoice(){
+  ensureAudioCtx(); playAllRemote();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    voiceState = "denied"; voiceError = micDeniedHTML("unsupported");
+    syncVoiceMesh(); publishMicState(); render(); return;
+  }
+  voiceState = "requesting"; voiceError = ""; render();
+  navigator.mediaDevices.getUserMedia({
+    audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true }, video:false
+  }).then(function(stream){
+    localStream = stream; micMuted = false; voiceState = "on"; voiceError = "";
+    setupAnalyser(me.id, stream);
+    replaceSendTrack(stream);
+    syncVoiceMesh(); publishMicState(); playAllRemote(); render();
+    toast("麥克風開啟了，大家聽得到你");
+  }).catch(function(err){
+    voiceState = "denied";
+    voiceError = micDeniedHTML(err && err.name === "NotFoundError" ? "unsupported" : "denied");
+    syncVoiceMesh(); publishMicState(); render();
+  });
+}
+function toggleMute(){
+  if (voiceState !== "on" || !localStream) return;
+  micMuted = !micMuted;
+  localStream.getAudioTracks().forEach(function(t){ t.enabled = !micMuted; });
+  publishMicState(); render();
+  toast(micMuted ? "已靜音" : "已取消靜音，大家聽得到你");
+}
+function disableVoice(){
+  if (localStream){
+    localStream.getAudioTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+    localStream = null;
+  }
+  delete analysers[me.id];
+  micMuted = false; voiceState = "listen"; voiceError = "";
+  replaceSendTrack(getSendStream());
+  publishMicState(); render();
+}
+function resetVoice(){
+  Object.keys(mediaConns).forEach(function(pid){
+    try{ mediaConns[pid].close(); }catch(e){}
+  });
+  mediaConns = {}; remoteStreams = {}; analysers = {};
+  var holder = $("voice-audio"); if (holder) holder.innerHTML = "";
+  if (localStream){
+    localStream.getAudioTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
+    localStream = null;
+  }
+  voiceState = "off"; micMuted = false; voiceError = "";
+}
+function isRoomPlayer(id){
+  var roster = (me.isHost && H) ? H.players : (view ? view.players : []);
+  return roster.some(function(pl){ return pl.id === id && pl.connected; });
+}
+function setupVoiceCalls(p){
+  p.on("call", function(call){
+    var remoteId = call.peer;
+    /* 只接房間裡現有玩家的語音，被踢出/離開/外人直接打來一律掛斷，不送出麥克風 */
+    if (!isRoomPlayer(remoteId)){ try{ call.close(); }catch(e){} return; }
+    var existing = mediaConns[remoteId];
+    if (existing){
+      /* 兩邊同時撥給對方時，只留一條：id 較小的一方保留自己撥出的那條 */
+      if (me.id && me.id < remoteId){ try{ call.close(); }catch(e){} return; }
+      try{ existing.close(); }catch(e){}
+      delete mediaConns[remoteId];
+    }
+    try{ call.answer(getSendStream() || undefined); }catch(e){}
+    registerMediaConn(call, remoteId);
+  });
+}
+function registerMediaConn(call, remoteId){
+  mediaConns[remoteId] = call;
+  call.on("stream", function(stream){ attachRemoteStream(remoteId, stream); });
+  call.on("close", function(){ cleanupMedia(remoteId, call); });
+  call.on("error", function(){ cleanupMedia(remoteId, call); });
+}
+function attachRemoteStream(remoteId, stream){
+  remoteStreams[remoteId] = stream;
+  var holder = $("voice-audio");
+  if (holder){
+    var el = document.getElementById("voice-el-" + remoteId);
+    if (!el){
+      el = document.createElement("audio");
+      el.id = "voice-el-" + remoteId;
+      el.autoplay = true; el.playsInline = true;
+      holder.appendChild(el);
+    }
+    if (el.srcObject !== stream) el.srcObject = stream;
+    var pr = el.play(); if (pr && pr.catch) pr.catch(function(){});
+  }
+  setupAnalyser(remoteId, stream);
+  if (screen === "room" && voiceState !== "off") render();
+}
+function playAllRemote(){
+  var holder = $("voice-audio");
+  if (!holder) return;
+  holder.querySelectorAll("audio").forEach(function(el){
+    var pr = el.play(); if (pr && pr.catch) pr.catch(function(){});
+  });
+}
+document.addEventListener("click", function(){ playAllRemote(); });
+function cleanupMedia(remoteId, call){
+  if (mediaConns[remoteId] !== call) return;
+  delete mediaConns[remoteId];
+  delete remoteStreams[remoteId];
+  delete analysers[remoteId];
+  var el = document.getElementById("voice-el-" + remoteId);
+  if (el){ try{ el.srcObject = null; }catch(e){} el.remove(); }
+  /* 對方還在房間且我開著語音，稍等一下自動重連 */
+  setTimeout(function(){ syncVoiceMesh(); }, 1500);
+}
+function closeMedia(remoteId){
+  var call = mediaConns[remoteId];
+  if (call){ try{ call.close(); }catch(e){} cleanupMedia(remoteId, call); }
+}
+function syncVoiceMesh(){
+  if (!peer || screen !== "room" || !view) return;
+  var inRoom = {};
+  view.players.forEach(function(p){ inRoom[p.id] = p; });
+  Object.keys(mediaConns).forEach(function(pid){
+    if (!inRoom[pid] || !inRoom[pid].connected) closeMedia(pid);
+  });
+  if (voiceState !== "on" && voiceState !== "listen" && voiceState !== "denied") return;
+  view.players.forEach(function(p){
+    if (p.id === me.id || !p.connected || mediaConns[p.id]) return;
+    var stream = getSendStream();
+    var call = null;
+    try{ call = peer.call(p.id, stream || undefined); }catch(e){}
+    if (call) registerMediaConn(call, p.id);
+  });
+}
+/* 誰正在講話：音量偵測，亮起玩家卡片 */
+function setupAnalyser(id, stream){
+  var ctx = ensureAudioCtx();
+  if (!ctx || !stream || analysers[id]) return;
+  try{
+    var src = ctx.createMediaStreamSource(stream);
+    var an = ctx.createAnalyser(); an.fftSize = 512;
+    src.connect(an);
+    analysers[id] = an;
+  } catch(e){}
+}
+setInterval(function(){
+  if (screen !== "room" || !view) return;
+  Object.keys(analysers).forEach(function(id){
+    var an = analysers[id];
+    var card = document.querySelector('[data-pid="' + id + '"]');
+    if (!card) return;
+    var talking = false;
+    if (!(id === me.id && micMuted)){
+      var data = new Uint8Array(an.fftSize);
+      an.getByteTimeDomainData(data);
+      var sum = 0;
+      for (var i = 0; i < data.length; i++){ var v = (data[i]-128)/128; sum += v*v; }
+      talking = Math.sqrt(sum/data.length) > 0.02;
+    }
+    card.classList.toggle("talking", talking);
+  });
+}, 250);
+
 render();
 </script>
 </body>
