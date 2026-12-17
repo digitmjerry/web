@@ -84,9 +84,16 @@
   .badge.host{background:var(--yellow);color:#5a3d00}
   .badge.spy{background:var(--coral);color:#fff}
   .badge.civ{background:var(--teal);color:#fff}
+  .badge.hostmuted{background:var(--danger);color:#fff}
+  .player.host-muted{border-color:var(--danger)}
+  .btn-hostmute{width:100%;min-height:38px;padding:6px 8px;font-size:.86rem;border-radius:10px;margin-top:9px;background:transparent;color:var(--danger);border:1.5px solid var(--danger)}
+  .btn-hostmute.unmute{background:var(--teal);border-color:var(--teal);color:#fff}
+  .hostmute-banner{background:#ffe3e0;color:#8c1d12;border:1.5px solid var(--danger);border-radius:14px;padding:14px 16px;line-height:1.65;margin:0 0 12px;font-size:.96rem}
+  .hostmute-banner b{display:block;margin-bottom:4px;font-size:1.05rem}
+  @media (prefers-color-scheme: dark){.hostmute-banner{background:#4a1f2b;color:#ffb4a8}}
   .wordbox{
     border:2.5px dashed var(--violet);border-radius:18px;padding:22px 16px;text-align:center;
-    user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer;background:var(--bg);
+    background:var(--bg);
   }
   .wordbox .w{font-size:2.1rem;font-weight:900;letter-spacing:.12em;min-height:1.3em}
   .wordbox .tip{color:var(--muted);font-size:.86rem;margin-top:6px}
@@ -151,6 +158,14 @@
   .chat-row input{flex:1;min-width:0}
   .chat-row button{flex:none;width:auto;padding-left:22px;padding-right:22px}
   #voice-audio{position:absolute;width:0;height:0;overflow:hidden}
+  .btn-demo{background:var(--violet);color:#fff;width:100%}
+  .btn-demo:hover{filter:brightness(1.08)}
+  .demo-banner{position:sticky;top:10px;z-index:30;display:flex;align-items:center;gap:12px;background:var(--violet);color:#fff;border-radius:16px;padding:12px 14px;margin-bottom:14px;box-shadow:var(--shadow);line-height:1.5}
+  .demo-banner .demo-txt{flex:1;font-size:.92rem}
+  .demo-banner .demo-txt b{display:block;font-size:1rem}
+  .demo-banner button{flex:none;min-height:42px;padding:8px 14px;background:#fff;color:var(--violet);font-size:.92rem}
+  .demo-line{background:var(--chip);border:2px solid var(--violet);border-radius:16px;padding:14px 16px;margin-top:14px;line-height:1.65;font-weight:700;text-align:left}
+  .demo-line .who{color:var(--violet);font-weight:900;margin-bottom:3px}
 </style>
 </head>
 <body>
@@ -195,14 +210,17 @@ var view = null;                           // 目前要畫的狀態（房主與�
 var screen = "home";                       // home | connecting | room | error
 var errorMsg = "", errorRetry = null;
 var myVote = null;                         // 客人本機記住自己投了誰
-var wordShown = false;
 var clockOffset = 0; /* 房主時間 - 本機時間，客人收到狀態時校正 */
 var joinCodePrefill = "";
 /* 語音 + 文字聊天狀態（不進遊戲狀態，換局不影響發牌/投票） */
 var chatMessages = [], chatDraft = "", forceChatScroll = false;
 var voiceState = "off"; /* off | requesting | on | listen | denied */
 var micMuted = false, voiceError = "", deadMicNotified = false;
+var lastPublishedMic = null, prevVoicePhase = null, prevSpeakerId = null, prevHostMuted = false;
 var localStream = null, silentStream = null, audioCtx = null;
+/* 模擬演示狀態（不連線、不開麥克風，不影響真的連線遊戲） */
+var demoMode = false, demoTimers = [], demoScenario = null;
+var demoSpyId = null, demoTargetId = null, demoSeen = {}, demoLine = null, demoDesc = {};
 var mediaConns = {}, remoteStreams = {}, analysers = {};
 try {
   var q = new URLSearchParams(location.search).get("room");
@@ -257,7 +275,7 @@ function snapshotFor(targetId){
     wordMode:H.wordMode,
     players:H.players.map(function(p,idx){
       return { id:p.id, name:p.name, isHost:p.isHost, connected:p.connected, alive:p.alive,
-               hasVoted:p.hasVoted, mic:p.mic||"off", avatar:AVATARS[idx%AVATARS.length] };
+               hasVoted:p.hasVoted, mic:p.mic||"off", hostMuted:!!p.hostMuted, avatar:AVATARS[idx%AVATARS.length] };
     }),
     speakerId: H.phase==="speaking" ? H.speakerOrder[H.speakerIdx] : null,
     speakerOrder: H.speakerOrder.slice(),
@@ -299,6 +317,7 @@ function ensurePeerJs(cb){
   document.head.appendChild(s);
 }
 function createRoom(name, attempt){
+  demoMode = false; clearDemoTimers();
   attempt = attempt || 0;
   if (typeof Peer === "undefined"){ ensurePeerJs(function(){ createRoom(name, attempt); }); return; }
   screen = "connecting"; render();
@@ -311,7 +330,7 @@ function createRoom(name, attempt){
     settled = true;
     me = { name:name, id:id, isHost:true };
     H = freshHostState(); H.roomCode = code;
-    H.players.push({ id:id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off" });
+    H.players.push({ id:id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off", hostMuted:false });
     screen = "room"; broadcast();
   });
   peer.on("connection", function(conn){ hostAccept(conn); });
@@ -368,7 +387,7 @@ function hostOnMessage(conn, msg){
     if (H.players.some(function(p){ return p.name === name; })){
       try{conn.send({type:"reject", reason:"房間裡已經有人叫「"+name+"」，換個名字再加入。"});}catch(e){} return;
     }
-    H.players.push({ id:conn.peer, name:name, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off" });
+    H.players.push({ id:conn.peer, name:name, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"off", hostMuted:false });
     conns[conn.peer] = conn;
     toast(name + " 加入了房間");
     try{ conn.send({type:"chatHistory", messages:chatMessages.slice(-50)}); }catch(e){}
@@ -397,7 +416,7 @@ function hostOnMessage(conn, msg){
   }
   else if (msg.type === "mic"){
     var mp = playerById(conn.peer);
-    var mv = ["on","muted","listen","off"].indexOf(msg.mic) >= 0 ? msg.mic : "off";
+    var mv = ["on","muted","auto-muted","host-muted","listen","off"].indexOf(msg.mic) >= 0 ? msg.mic : "off";
     if (mp && mp.mic !== mv){ mp.mic = mv; broadcast(); }
   }
   else if (msg.type === "leave"){
@@ -430,7 +449,7 @@ function startGame(){
   });
   H.round = 1; H.winner = null; H.lastResult = null;
   beginSpeaking(true);
-  toast("發牌完成！每個人長按看自己的詞");
+  toast("發牌完成！你的詞直接顯示在畫面上");
 }
 function beginSpeaking(shuffle){
   var alive = alivePlayers().map(function(p){return p.id;});
@@ -441,6 +460,7 @@ function beginSpeaking(shuffle){
   H.phase = "speaking";
   H.deadline = Date.now() + SPEAK_SECONDS*1000;
   broadcast();
+  if (demoMode) demoOnSpeakingTurn();
 }
 function advanceSpeaker(){
   H.speakerIdx++;
@@ -450,12 +470,14 @@ function advanceSpeaker(){
   }
   H.deadline = Date.now() + SPEAK_SECONDS*1000;
   broadcast();
+  if (demoMode) demoOnSpeakingTurn();
 }
 function startVote(){
   H.players.forEach(function(p){ p.hasVoted=false; p.voteTarget=null; });
   H.phase = "voting";
   H.deadline = Date.now() + VOTE_SECONDS*1000; /* 10 秒一到截止，沒投等於放棄 */
   broadcast();
+  if (demoMode) demoOnVoting();
 }
 function maybeCloseVote(){
   var pending = alivePlayers().filter(function(p){ return p.connected && !p.hasVoted; });
@@ -473,9 +495,12 @@ function closeVote(){
   });
   if (!best || tie){
     H.lastResult = { kind:"tie", name:null, role:null, tally:tally };
-    H.phase = "reveal"; broadcast(); return;
+    H.phase = "reveal"; broadcast();
+    if (demoMode) demoAfterVote();
+    return;
   }
   eliminate(best, tally);
+  if (demoMode) demoAfterVote();
 }
 function eliminate(pid, tally){
   var p = playerById(pid);
@@ -492,12 +517,18 @@ function eliminate(pid, tally){
 function nextRound(){
   H.round++; H.lastResult = null;
   beginSpeaking(false);
+  if (demoMode){
+    var out = playerById(demoTargetId);
+    if (out && !out.alive) demoBotChat(out.id, "我出局了，不能開麥克風，只能在這裡打字看你們玩，加油！");
+  }
 }
 function playAgain(){
+  if (demoMode){ clearDemoTimers(); demoLine = null; demoSeen = {}; }
   H.phase = "lobby"; H.round = 0; H.winner = null; H.lastResult = null; H.deadline = 0;
   H.players = H.players.filter(function(p){ return p.isHost || p.connected; });
   H.players.forEach(function(p){ p.alive=true; p.role=null; p.word=null; p.hasVoted=false; p.voteTarget=null; });
   broadcast();
+  if (demoMode) demoBackToLobby();
 }
 /* 房主計時：發言時間到自動換下一位 */
 setInterval(function(){
@@ -510,6 +541,7 @@ setInterval(function(){
 
 /* ============ 客人邏輯 ============ */
 function joinRoom(name, code){
+  demoMode = false; clearDemoTimers();
   if (typeof Peer === "undefined"){ ensurePeerJs(function(){ joinRoom(name, code); }); return; }
   screen = "connecting"; render();
   destroyPeer(); chatMessages = [];
@@ -536,7 +568,7 @@ function joinRoom(name, code){
         var prevPhase = view && view.phase;
         view = msg.state; screen = "room";
         if (view.now) clockOffset = view.now - Date.now();
-        if (prevPhase !== view.phase){ myVote = null; wordShown = false; }
+        if (prevPhase !== view.phase){ myVote = null; }
         render();
       } else if (msg.type === "chat"){
         appendChat(msg.message);
@@ -585,6 +617,7 @@ function destroyPeer(){
   peer = null;
 }
 function leaveRoom(){
+  if (demoMode){ exitDemo(); return; }
   if (!me.isHost) sendToHost({type:"leave"});
   destroyPeer();
   chatMessages = []; chatDraft = "";
@@ -599,7 +632,7 @@ var errorRetryLabel = "重試";
 
 /* ============ 畫面 ============ */
 function render(){
-  applyDeadMicRule();
+  applyMicGate();
   var app = $("app");
   var prevInput = $("chat-input"), prevBox = $("chat-box");
   var chatWasFocused = !!(prevInput && document.activeElement === prevInput);
@@ -630,6 +663,7 @@ function render(){
   if (screen === "room" && view && (view.phase === "speaking" || view.phase === "voting")) updateTimerUI();
   applyRemoteMuteRule();
   syncVoiceMesh();
+  publishMicState();
 }
 function homeHTML(){
   var invite = joinCodePrefill ?
@@ -649,11 +683,17 @@ function homeHTML(){
     '<div class="mt"><button class="btn-teal" data-act="join">加入房間</button></div>' +
     '<p class="hint">房主開好房間後，把這個遊戲用右上角的分享傳給朋友，再把房間碼告訴他們；朋友各自用自己的手機打開、輸入房間碼，就能進同一間房間。最多 12 人。</p>' +
   '</div>' +
+  '<div class="card"><h2>沒那麼多手機？先看模擬演示</h2>' +
+    '<p class="hint" style="margin:0 0 14px">一支手機就能看完整局：系統會建立一個有 6 位虛擬玩家（包含你這位房主）的模擬房間，依序跑發牌、輪流描述、10 秒投票、出局、下一輪到最後結算。這是演示、不是真的連線對局，不用朋友在線，也不會開啟你的麥克風。</p>' +
+    '<button class="btn-demo" data-act="demo-start">🎬 模擬演示（一支手機看完整局）</button>' +
+    '<p class="hint">可以先在上面填你的名字再點；沒填也可以直接開始。演示不會影響真的連線遊戲。</p></div>' +
   '<div class="card"><h2>怎麼玩</h2><ul class="rules">' +
     '<li>房主發牌後，每個人只在自己的手機上看到自己的詞；臥底拿到的詞和平民很像，但不一樣。</li>' +
-    '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。</li>' +
+    '<li>輪流用 30 秒描述自己的詞，不能直接說出詞本身。描述階段只有輪到的發言者能說話，其他人會自動靜音；發言者說完可以按「我說完了」提早結束，不必等滿 30 秒，30 秒到也會自動換下一位。</li>' +
+    '<li>等待加入、投票、公布結果和結算時，語音不限制，大家都能講話。</li>' +
     '<li>所有人描述完後直接進入 10 秒投票，沒有共同討論時間；超過時間沒投，等於放棄投票權利。得票最多的人出局。</li>' +
     '<li>出局的人不能再開麥克風說話，但可以繼續打字聊天。</li>' +
+    '<li>房主可以控場：在玩家名單上按「禁麥」，被禁麥的人不能開麥克風說話、別人也聽不到他，但還是可以打字聊天；房主再按一次「解除禁麥」就能恢復。房主自己的麥克風不受影響。</li>' +
     '<li>臥底全部出局，平民勝；臥底人數等於平民，臥底勝。</li>' +
     '<li>進房間後可以開啟麥克風語音聊天，也可以打字聊天；第一次開麥克風時請按「允許」。</li>' +
   '</ul></div>';
@@ -661,6 +701,7 @@ function homeHTML(){
 function phaseLabel(){
   switch(view.phase){
     case "lobby": return "等待玩家加入";
+    case "dealing": return "發牌";
     case "speaking": return "輪流描述";
     case "voting": return "10 秒投票";
     case "reveal": return "公布結果";
@@ -674,80 +715,106 @@ function playerCard(p){
   if (!p.alive && view.phase !== "lobby") cls += " dead";
   if (!p.connected) cls += " offline";
   if (view.speakerId === p.id) cls += " speaking";
+  if (demoMode && demoLine && demoLine.speakerId === p.id) cls += " talking";
+  if (p.hostMuted) cls += " host-muted";
   var sub = "";
   if (p.isHost) sub = '<span class="badge host">房主</span>';
   var deadInGame = !p.alive && (view.phase === "speaking" || view.phase === "voting" || view.phase === "reveal");
+  var waitingTurn = view.phase === "speaking" && p.alive && view.speakerId !== p.id;
+  if (demoMode && view.phase === "dealing") sub += ' <span class="badge">' + (demoSeen[p.id] ? "✅ 已看詞" : "👀 看詞中…") + '</span>';
+  if (p.hostMuted) sub += ' <span class="badge hostmuted">' + (p.id === me.id ? "🚫 你被房主禁麥" : "🚫 被房主禁麥") + '</span>';
   if (deadInGame) sub += ' <span class="badge">🔇 不能說話・只能打字</span>';
-  else if (p.mic === "on") sub += ' <span class="badge">🎙️ 麥克風開</span>';
-  else if (p.mic === "muted") sub += ' <span class="badge">🔇 已靜音</span>';
-  else if (p.mic === "listen") sub += ' <span class="badge">👂 只能聽</span>';
+  else if (!p.hostMuted && waitingTurn && (p.mic === "on" || p.mic === "muted" || p.mic === "auto-muted")) sub += ' <span class="badge">🔇 自動靜音（等發言）</span>';
+  else if (!p.hostMuted && view.phase === "speaking" && view.speakerId === p.id && p.mic !== "on") sub += ' <span class="badge">⚠️ 發言者未開麥克風</span>';
+  else if (!p.hostMuted && p.mic === "on") sub += ' <span class="badge">🎙️ 麥克風開</span>';
+  else if (!p.hostMuted && (p.mic === "muted" || p.mic === "auto-muted" || p.mic === "host-muted")) sub += ' <span class="badge">🔇 已靜音</span>';
+  else if (!p.hostMuted && p.mic === "listen") sub += ' <span class="badge">👂 只能聽</span>';
   if (!p.connected) sub += ' <span class="badge">斷線</span>';
   else if (view.phase === "voting" && p.alive) sub += ' <span class="badge">' + (p.hasVoted ? "已投票" : "投票中…") + '</span>';
   else if (!deadInGame && view.phase !== "lobby" && !p.alive) sub += ' <span class="badge">已出局</span>';
-  var kick = (me.isHost && view.phase === "lobby" && !p.isHost)
+  var kick = (me.isHost && !demoMode && view.phase === "lobby" && !p.isHost)
     ? '<button class="kick" data-act="kick" data-id="' + esc(p.id) + '" aria-label="移除 ' + esc(p.name) + '">✕</button>' : "";
+  var muteBtn = (me.isHost && !p.isHost)
+    ? '<button class="btn-hostmute' + (p.hostMuted ? ' unmute' : '') + '" data-act="host-mute" data-id="' + esc(p.id) + '" aria-label="' + (p.hostMuted ? '解除禁麥 ' : '禁麥 ') + esc(p.name) + '">' + (p.hostMuted ? '🎙️ 解除禁麥' : '🚫 禁麥') + '</button>' : "";
   return '<div class="' + cls + '" data-pid="' + esc(p.id) + '">' + kick +
     '<div class="ava">' + p.avatar + '</div>' +
     '<div class="nm">' + esc(p.name) + (p.id === me.id ? "（你）" : "") + '</div>' +
-    '<div class="sub">' + sub + '</div></div>';
+    '<div class="sub">' + sub + '</div>' + muteBtn + '</div>';
 }
 function playersHTML(){
-  return '<div class="players">' + view.players.map(playerCard).join("") + '</div>';
+  var hint = me.isHost ? '<p class="hint" style="margin:0 0 10px">房主控場：有人太吵就按他卡片上的「🚫 禁麥」，他就不能講話、別人也聽不到他（打字不受影響）；再按一次「解除禁麥」恢復。</p>' : "";
+  return hint + '<div class="players">' + view.players.map(playerCard).join("") + '</div>';
 }
 function wordBoxHTML(){
   if (!view.myWord) return "";
   return '<div class="card"><h2>你的詞</h2>' +
-    '<div class="wordbox" id="wordbox" role="button" aria-label="長按看你的詞">' +
-      '<div class="w" id="wordtext">' + (wordShown ? esc(view.myWord) : "？？？") + '</div>' +
-      '<div class="tip">' + (wordShown ? "放開就藏起來" : "長按這裡看你的詞，別讓別人看到") + '</div>' +
+    '<div class="wordbox">' +
+      '<div class="w">' + esc(view.myWord) + '</div>' +
+      '<div class="tip">這是你的詞，記住它，描述時不要直接說出來</div>' +
     '</div>' +
     (view.myAlive ? "" : '<p class="hint center">你已經出局了，不能開麥克風說話，但可以繼續打字聊天；不要洩漏詞語喔。</p>') +
   '</div>';
 }
+function demoBannerHTML(){
+  if (!demoMode) return "";
+  var step = "";
+  if (view.phase === "lobby") step = "第 1 步・大廳：6 位虛擬玩家已加入，按「發牌開始演示」。";
+  else if (view.phase === "dealing") step = "第 2 步・發牌：你的詞直接顯示，虛擬玩家只看得到自己的詞。";
+  else if (view.phase === "speaking" && view.round <= 1) step = "第 3 步・輪流描述：每人 30 秒，虛擬玩家會自動說示範描述。";
+  else if (view.phase === "voting" && view.round <= 1) step = "第 4 步・10 秒投票：虛擬玩家會自動投票，記得你也要投。";
+  else if (view.phase === "reveal") step = "第 5 步・公布出局：出局者不能開麥，只能打字。";
+  else if (view.phase === "speaking") step = "第 6 步・下一輪描述：剩下的人再描述一次。";
+  else if (view.phase === "voting") step = "第 7 步・再次投票：10 秒內投出你懷疑的人。";
+  else if (view.phase === "over") step = "第 8 步・結算：所有人的身分和詞語都公布了。";
+  return '<div class="demo-banner"><div class="demo-txt"><b>🎬 模擬演示中（不是真的連線對局）</b>' + esc(step) + '</div>' +
+    '<button data-act="demo-exit">結束演示</button></div>';
+}
 function roomHTML(){
-  var h = '';
+  var h = demoBannerHTML();
   h += '<div class="phasebar"><span class="phasepill">' + phaseLabel() + '</span>' +
        '<span class="roundpill">' + (view.round ? "第 " + view.round + " 輪・" : "") + view.players.length + " 人" +
        (view.phase !== "lobby" ? "・臥底 " + view.undercoverCount + " 人" : "") + '</span></div>';
 
   if (view.phase === "lobby") h += lobbyHTML();
+  else if (view.phase === "dealing") h += dealingHTML();
   else if (view.phase === "speaking") h += speakingHTML();
   else if (view.phase === "voting") h += votingHTML();
   else if (view.phase === "reveal") h += revealHTML();
   else if (view.phase === "over") h += overHTML();
 
   h += voiceChatHTML();
-  h += '<button class="btn-ghost mt" data-act="leave">' + (me.isHost ? "解散房間" : "離開房間") + '</button>';
+  h += '<button class="btn-ghost mt" data-act="leave">' + (demoMode ? "結束演示，回首頁" : (me.isHost ? "解散房間" : "離開房間")) + '</button>';
   return h;
 }
 function lobbyHTML(){
   var h = '<div class="card center"><div style="color:var(--muted);font-weight:700">房間碼</div>' +
     '<div class="roomcode">' + esc(view.roomCode) + '</div>' +
     '<button class="btn-ghost btn-small" data-act="copycode">複製房間碼</button>' +
-    '<p class="hint">把這個遊戲用右上角的分享傳給朋友，再把房間碼告訴他們，朋友輸入房間碼就能加入。最多 12 人。</p></div>';
+    '<p class="hint">' + (demoMode ? "這是模擬房間，房間碼只是演示畫面、不能真的加入。5 位虛擬玩家已經在房間裡了，你是房主。" : "把這個遊戲用右上角的分享傳給朋友，再把房間碼告訴他們，朋友輸入房間碼就能加入。最多 12 人。") + '</p></div>';
 
-  h += '<div class="card"><h2>玩家（' + view.players.length + ' / 12）</h2>' + playersHTML() + '</div>';
+  h += '<div class="card"><h2>' + (demoMode ? "虛擬玩家（你 + 5 位虛擬玩家）" : "玩家（" + view.players.length + " / 12）") + '</h2>' + playersHTML() + '</div>';
 
   if (me.isHost){
     var n = H.players.length;
-    h += '<div class="card"><h2>房主設定</h2>' +
+    var dis = demoMode ? " disabled" : "";
+    h += '<div class="card"><h2>房主設定' + (demoMode ? "（演示固定 6 人、1 個臥底）" : "") + '</h2>' +
       '<div class="setrow"><label class="f">臥底人數' + (H.undercoverSetting==null ? "（自動：6 人 1 個、7–8 人 2 個、9–12 人 3 個）" : "（手動調整）") + '</label>' +
-        '<div class="stepper"><button data-act="spy-minus" aria-label="減少臥底">−</button>' +
+        '<div class="stepper"><button data-act="spy-minus" aria-label="減少臥底"' + dis + '>−</button>' +
         '<div class="val">' + view.undercoverCount + ' 個臥底</div>' +
-        '<button data-act="spy-plus" aria-label="增加臥底">＋</button></div>' +
+        '<button data-act="spy-plus" aria-label="增加臥底"' + dis + '>＋</button></div>' +
         (H.undercoverSetting!=null ? '<button class="btn-ghost btn-small mt" data-act="spy-auto">改回自動</button>' : '') +
       '</div>' +
       '<div class="setrow"><label class="f">詞語來源</label>' +
-        '<div class="seg"><button data-act="word-random" class="' + (H.wordMode==="random"?"on":"") + '">隨機詞庫（100 組）</button>' +
-        '<button data-act="word-custom" class="' + (H.wordMode==="custom"?"on":"") + '">自訂詞語</button></div>' +
+        '<div class="seg"><button data-act="word-random" class="' + (H.wordMode==="random"?"on":"") + '"' + dis + '>隨機詞庫（100 組）</button>' +
+        '<button data-act="word-custom" class="' + (H.wordMode==="custom"?"on":"") + '"' + dis + '>自訂詞語</button></div>' +
         (H.wordMode==="custom" ?
           '<div class="row mt"><div><label class="f" for="cw-civil">平民詞</label><input type="text" id="cw-civil" maxlength="10" value="' + esc(H.customCivil) + '" placeholder="例如：蘋果" /></div>' +
           '<div><label class="f" for="cw-under">臥底詞</label><input type="text" id="cw-under" maxlength="10" value="' + esc(H.customUnder) + '" placeholder="例如：梨子" /></div></div>' +
           '<p class="hint">兩個詞要相近但不一樣。發牌時系統會隨機決定誰是臥底，你自己也可能拿到臥底詞。</p>' : '') +
       '</div>' +
-      '<button class="btn-primary" data-act="start" ' + (n < MIN_PLAYERS ? "disabled" : "") + '>發牌開始' +
+      '<button class="btn-primary" data-act="start" ' + (n < MIN_PLAYERS ? "disabled" : "") + '>' + (demoMode ? "發牌開始演示" : "發牌開始") +
         (n < MIN_PLAYERS ? "（還差 " + (MIN_PLAYERS-n) + " 人）" : "") + '</button>' +
-      '<p class="hint">建議 6 人以上最好玩。發牌後每個人只看得到自己的詞。</p>' +
+      '<p class="hint">' + (demoMode ? "演示會固定用一組相近詞，讓虛擬玩家的示範描述對得上。發牌後每位虛擬玩家只看得到自己的詞，你也只看得到你的詞。" : "建議 6 人以上最好玩。發牌後每個人只看得到自己的詞。") + '</p>' +
     '</div>';
   } else {
     h += '<div class="card center"><p class="bigmsg">等房主發牌…</p>' +
@@ -759,6 +826,17 @@ function speakerName(){
   var p = view.players.filter(function(x){ return x.id === view.speakerId; })[0];
   return p ? p : null;
 }
+function dealingHTML(){
+  var bots = view.players.filter(function(p){ return p.id !== me.id; });
+  var seen = bots.filter(function(p){ return demoSeen[p.id]; }).length;
+  var h = wordBoxHTML();
+  h += '<div class="card center"><p class="bigmsg">發牌完成</p>' +
+    '<p class="hint">每位虛擬玩家都只在自己的（模擬）手機上看到自己的詞，你看不到他們的詞，他們也看不到你的。你的詞直接顯示在上面，記住它，但不要直接說出來。</p>' +
+    '<p class="bigmsg" style="font-size:1.05rem">虛擬玩家已看詞 ' + seen + ' / ' + bots.length + ' 人</p>' +
+    '<button class="btn-teal mt" data-act="demo-begin">大家看好了，開始描述</button></div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
+  return h;
+}
 function speakingHTML(){
   var sp = speakerName();
   var mine = view.speakerId === me.id;
@@ -766,10 +844,19 @@ function speakingHTML(){
   h += '<div class="card"><div class="timerwrap"><div class="timer" id="timer">30</div>' +
     '<div class="tbar"><i id="tbarfill" style="width:100%"></i></div></div>' +
     '<p class="bigmsg">' + (mine ? "🎤 輪到你了！描述你的詞" : "🎤 " + esc(sp ? sp.name : "") + " 描述中…") + '</p>' +
-    '<p class="hint center">用一句話描述你的詞，不能直接說出詞本身，也不要說得太明顯。所有人說完後直接進入 10 秒投票，沒有共同討論時間。</p>';
-  if (mine && !me.isHost) h += '<button class="btn-teal mt" data-act="done-speaking">我說完了</button>';
-  if (me.isHost) h += '<div class="row mt"><button class="btn-teal" data-act="next-speaker">下一位</button>' +
+    '<p class="hint center">用一句話描述你的詞，不能直接說出詞本身，也不要說得太明顯。描述階段只有發言者能說話，其他人已自動靜音、講話別人聽不到。發言者說完可按「我說完了」提早結束，不必等滿 30 秒；30 秒到也會自動換下一位。所有人說完後直接進入 10 秒投票，沒有共同討論時間。</p>';
+  if (demoMode && mine){
+    h += '<div class="demo-line"><div class="who">🎬 演示提示（只有你看得到）</div>' +
+      '演示不會開啟你的麥克風。你可以自己唸一句，例如：「' + esc(demoHostHint()) + '」，說完按下面的「我說完了」提早結束，不必等滿 30 秒。</div>';
+  } else if (demoMode && demoLine && demoLine.speakerId === view.speakerId){
+    h += '<div class="demo-line"><div class="who">🎤 ' + esc(sp ? sp.name : "") + ' 的示範描述</div>「' + esc(demoLine.text) + '」</div>';
+  } else if (demoMode){
+    h += '<div class="demo-line"><div class="who">🎬 模擬演示</div>' + esc(sp ? sp.name : "") + ' 準備描述中…他說完會自動換下一位，不用等滿 30 秒；你也可以用房主的「下一位」快轉。</div>';
+  }
+  if (mine) h += '<button class="btn-teal mt" data-act="done-speaking">我說完了</button>';
+  if (me.isHost && !mine) h += '<div class="row mt"><button class="btn-teal" data-act="next-speaker">下一位</button>' +
     '<button class="btn-ghost" data-act="to-vote">結束描述，開始投票</button></div>';
+  if (me.isHost && mine) h += '<button class="btn-ghost mt" data-act="to-vote">結束描述，開始投票</button>';
   h += '</div>';
   h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
   return h;
@@ -792,6 +879,7 @@ function votingHTML(){
   } else {
     h += '<p class="hint">你已出局，這輪不能投票。</p>';
   }
+  if (demoMode) h += '<p class="hint center">🎬 演示：虛擬玩家會在幾秒內自動投票（不會公布投給誰）。你點一位玩家投票；全部投完會提早開票，你沒投的話 10 秒到就截止、等於放棄。</p>';
   h += '<p class="bigmsg" style="font-size:1.05rem">已投票 ' + voted + ' / ' + alive.length + ' 人</p>';
   h += '</div>';
   h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
@@ -817,6 +905,8 @@ function revealHTML(){
       '<p><span class="badge ' + (r.role==="spy" ? "spy" : "civ") + '" style="font-size:.95rem;padding:4px 16px">' +
       (r.role==="spy" ? "他是臥底！" : "他是平民…") + '</span></p>';
   }
+  if (demoMode && r.kind === "eliminated")
+    h += '<p class="hint center">🎬 演示：' + esc(r.name) + ' 出局後不能再開麥克風說話，只能打字聊天（看下面聊天室他打的字，玩家卡片也有標示）。</p>';
   h += tallyHTML();
   if (me.isHost) h += '<button class="btn-primary mt" data-act="next-round">下一輪描述</button>';
   else h += '<p class="hint">等房主開始下一輪…</p>';
@@ -835,9 +925,12 @@ function overHTML(){
         '<td><span class="badge ' + (r.role==="spy" ? "spy" : "civ") + '">' + (r.role==="spy" ? "臥底" : "平民") + '</span></td>' +
         '<td style="font-weight:800">' + esc(r.word) + '</td></tr>';
     }).join("") + '</table>';
-  if (me.isHost) h += '<button class="btn-primary mt" data-act="play-again">再玩一局</button>';
+  if (me.isHost) h += '<button class="btn-primary mt" data-act="play-again">' + (demoMode ? "再演示一局" : "再玩一局") + '</button>';
   else h += '<p class="hint center">等房主開下一局…</p>';
+  if (demoMode) h += '<button class="btn-ghost mt" data-act="demo-exit">結束演示，回首頁開真的房間</button>' +
+    '<p class="hint center">🎬 這是模擬演示的結算。真的連線時，每位朋友會在自己的手機上看到同樣的公布畫面。</p>';
   h += '</div>';
+  h += '<div class="card"><h2>玩家</h2>' + playersHTML() + '</div>';
   return h;
 }
 function updateTimerUI(){
@@ -865,18 +958,6 @@ function bind(){
   app.querySelectorAll("[data-act]").forEach(function(el){
     el.addEventListener("click", function(){ onAction(el.getAttribute("data-act"), el); });
   });
-  var wb = $("wordbox");
-  if (wb){
-    var show = function(e){ e.preventDefault(); wordShown = true;
-      var wt = $("wordtext"); if (wt && view.myWord) wt.textContent = view.myWord; };
-    var hide = function(){ wordShown = false;
-      var wt = $("wordtext"); if (wt) wt.textContent = "？？？"; };
-    wb.addEventListener("pointerdown", show);
-    wb.addEventListener("pointerup", hide);
-    wb.addEventListener("pointerleave", hide);
-    wb.addEventListener("pointercancel", hide);
-    wb.addEventListener("contextmenu", function(e){ e.preventDefault(); });
-  }
   var nameInput = $("myname"), codeInput = $("joincode");
   if (codeInput) codeInput.addEventListener("input", function(){
     codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
@@ -905,6 +986,9 @@ function readName(){
 function onAction(act, el){
   var id = el ? el.getAttribute("data-id") : null;
   switch(act){
+    case "demo-start": startDemo(); break;
+    case "demo-exit": exitDemo(); break;
+    case "demo-begin": if (demoMode && H && H.phase === "dealing") beginSpeaking(false); break;
     case "create": { var n = readName(); if (n) createRoom(n); break; }
     case "join": {
       var n2 = readName(); if (!n2) break;
@@ -916,6 +1000,7 @@ function onAction(act, el){
     case "home": screen = "home"; render(); break;
     case "leave": leaveRoom(); break;
     case "copycode": {
+      if (demoMode){ toast("這是演示房間碼，不能真的加入"); break; }
       var done = function(){ toast("房間碼已複製：" + view.roomCode); };
       if (navigator.clipboard && navigator.clipboard.writeText){
         navigator.clipboard.writeText(view.roomCode).then(done, function(){ toast("房間碼：" + view.roomCode); });
@@ -924,6 +1009,7 @@ function onAction(act, el){
     }
     /* 房主 */
     case "kick": {
+      if (demoMode){ toast("演示中不能移除虛擬玩家"); break; }
       var c = conns[id];
       if (c){ try{ c.send({type:"reject", reason:"房主把你移出房間了。"}); }catch(e){} setTimeout(function(){ try{c.close();}catch(e){} }, 300); }
       delete conns[id]; closeMedia(id);
@@ -932,12 +1018,21 @@ function onAction(act, el){
       if (kicked) hostSystemChat(kicked.name + " 被房主移出房間");
       broadcast(); break;
     }
-    case "spy-minus": H.undercoverSetting = Math.max(1, effectiveUndercover()-1); broadcast(); break;
-    case "spy-plus": H.undercoverSetting = Math.min(Math.max(1,Math.floor((H.players.length-1)/2)), effectiveUndercover()+1); broadcast(); break;
+    case "host-mute": {
+      if (!me.isHost || !H) break;
+      var mp = playerById(id);
+      if (!mp || mp.isHost) break;
+      mp.hostMuted = !mp.hostMuted;
+      hostSystemChat(mp.hostMuted ? mp.name + " 被房主禁麥了，不能講話，可以打字聊天" : mp.name + " 被房主解除禁麥了");
+      toast(mp.hostMuted ? "已禁麥 " + mp.name + "，他不能講話了" : "已解除禁麥 " + mp.name);
+      broadcast(); break;
+    }
+    case "spy-minus": if (demoMode){ toast("演示固定 6 人、1 個臥底"); break; } H.undercoverSetting = Math.max(1, effectiveUndercover()-1); broadcast(); break;
+    case "spy-plus": if (demoMode){ toast("演示固定 6 人、1 個臥底"); break; } H.undercoverSetting = Math.min(Math.max(1,Math.floor((H.players.length-1)/2)), effectiveUndercover()+1); broadcast(); break;
     case "spy-auto": H.undercoverSetting = null; broadcast(); break;
-    case "word-random": H.wordMode = "random"; broadcast(); break;
-    case "word-custom": H.wordMode = "custom"; broadcast(); break;
-    case "start": startGame(); break;
+    case "word-random": if (!demoMode){ H.wordMode = "random"; broadcast(); } break;
+    case "word-custom": if (demoMode){ toast("演示固定用示範詞組，描述才對得上"); break; } H.wordMode = "custom"; broadcast(); break;
+    case "start": if (demoMode) demoStartGame(); else startGame(); break;
     case "next-speaker": if (me.isHost) advanceSpeaker(); break;
     case "to-vote": if (me.isHost && H.phase === "speaking") startVote(); break;
     case "next-round": if (me.isHost) nextRound(); break;
@@ -948,7 +1043,7 @@ function onAction(act, el){
     case "voice-disable": disableVoice(); break;
     case "chat-send": sendChat(); break;
     /* 客人 */
-    case "done-speaking": sendToHost({type:"doneSpeaking"}); break;
+    case "done-speaking": if (me.isHost){ if (H.phase === "speaking" && H.speakerOrder[H.speakerIdx] === me.id) advanceSpeaker(); } else sendToHost({type:"doneSpeaking"}); break;
     case "vote":
       if (view && view.deadline && Date.now() + clockOffset >= view.deadline){
         toast("投票時間到了，已經截止"); break;
@@ -968,19 +1063,264 @@ function onAction(act, el){
   }
 }
 
+
+/* ============ 模擬演示：6 位虛擬玩家陪跑完整局（不連線、不開麥克風） ============ */
+/* 劇本固定走向，讓一支手機就能看完每一環節：第一輪一位描述太模糊的平民被投出局，
+   第二輪臥底描述露餡被抓到，平民獲勝結算。臥底是誰、詞組是哪一組，每局隨機。 */
+var DEMO_BOT_NAMES = ["小華","阿哲","小美","阿凱","小芬"];
+var DEMO_SCENARIOS = [
+  { civilWord:"蘋果", spyWord:"梨子",
+    civil:[["紅紅的，圓圓的，咬下去脆脆的","常常被做成果汁，也有人直接整顆啃","有一句話說一天一顆，醫生遠離我","外皮可以吃，裡面有小小的籽"],
+           ["有人會削皮切塊，也有人整顆拿著吃","切開的果肉是淡黃白色的，放久會變色","品種很多，顏色有紅的也有綠的","常被拿來做派，也會做成果醬"]],
+    vague:"水分很多，吃起來脆脆甜甜的",
+    spy:["外皮薄薄的，果肉很多汁，秋天常吃到","形狀有點像葫蘆，皮是黃綠色的"],
+    hostHint:["它是一種常見水果，外皮常常是紅色的，咬起來脆脆的","切開後放久了，果肉會慢慢變色"] },
+  { civilWord:"咖啡", spyWord:"奶茶",
+    civil:[["早上很多人靠它提神","味道偏苦，可以加糖也可以加奶","是用豆子磨碎後沖泡出來的","有美式、拿鐵等很多種做法"],
+           ["喝太多晚上會睡不著","上面有時會有漂亮的拉花圖案","便利商店也有賣罐裝的","香氣很濃，苦味很明顯"]],
+    vague:"用杯子裝著，很多人下午會買一杯",
+    spy:["可以調甜度和冰塊，店員會搖一搖再給你","吸管通常很粗，因為要吸裡面的料"],
+    hostHint:["它是一種提神飲料，味道偏苦","喝太多晚上容易睡不著"] },
+  { civilWord:"貓", spyWord:"老虎",
+    civil:[["是家裡常見的寵物，會喵喵叫","很喜歡曬太陽睡覺","有鬍鬚，眼睛在晚上會發亮","會用舌頭舔毛整理自己"],
+           ["開心時會發出呼嚕呼嚕的聲音","喜歡紙箱，看到就想鑽進去","爪子可以伸縮，跳得很高","很多人會用罐罐討好它"]],
+    vague:"身上有毛，四隻腳，動作很靈活",
+    spy:["是肉食動物，爪子很利，力氣很大","住在森林裡，是大家說的百獸之王那一類"],
+    hostHint:["它是一種常見寵物，喜歡睡覺曬太陽","它開心時會呼嚕呼嚕叫"] },
+  { civilWord:"手機", spyWord:"平板",
+    civil:[["每天出門幾乎都會帶著它","可以打電話，也可以上網","螢幕不大，一隻手就拿得住","沒電的時候會讓人很焦慮"],
+           ["出門忘記帶它會想回家拿","可以拍照、傳訊息、看地圖","很多人睡前還在滑它","要常常充電，殼的款式很多"]],
+    vague:"有螢幕，可以看影片也可以玩遊戲",
+    spy:["螢幕比較大，很適合拿來看劇","不太能放進口袋，通常在家或辦公室用"],
+    hostHint:["它每天都跟著我出門，可以打電話也可以上網","忘記帶它出門會很想回家拿"] }
+];
+function demoLater(fn, ms){
+  var t = setTimeout(fn, ms);
+  demoTimers.push(t);
+  return t;
+}
+function clearDemoTimers(){
+  demoTimers.forEach(function(t){ clearTimeout(t); });
+  demoTimers = [];
+}
+function demoSystemChat(text){
+  appendChat({ id:"demo-sys-"+Date.now()+"-"+Math.random(), fromId:null, name:"", text:text, ts:Date.now(), system:true });
+}
+function demoBotChat(botId, text){
+  var bot = H ? playerById(botId) : null;
+  if (!bot) return;
+  appendChat({ id:"demo-"+botId+"-"+Date.now()+"-"+Math.random(), fromId:botId, name:bot.name, text:text, ts:Date.now(), system:false });
+}
+function startDemo(){
+  clearDemoTimers();
+  resetVoice();
+  demoMode = true;
+  peer = null; conns = {}; hostConn = null;
+  chatMessages = []; chatDraft = ""; myVote = null; clockOffset = 0;
+  demoLine = null; demoSeen = {}; demoSpyId = null; demoTargetId = null; demoScenario = null;
+  var input = $("myname");
+  var name = (input ? input.value : me.name || "").trim().slice(0,12) || "你";
+  if (DEMO_BOT_NAMES.indexOf(name) >= 0) name = name + "（房主）";
+  me = { name:name, id:"demo-host", isHost:true };
+  H = freshHostState(); H.roomCode = "DEMO01";
+  H.players.push({ id:me.id, name:name, isHost:true, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"on", hostMuted:false });
+  DEMO_BOT_NAMES.forEach(function(bn, i){
+    H.players.push({ id:"demo-bot-"+(i+1), name:bn, isHost:false, connected:true, alive:true, role:null, word:null, hasVoted:false, voteTarget:null, mic:"on", hostMuted:false });
+  });
+  screen = "room";
+  broadcast();
+  demoSystemChat("🎬 模擬演示開始：這是演示，不是真的連線對局。5 位虛擬玩家已經加入，你是房主。");
+  var greetings = ["大家好，我是虛擬玩家小華，今天陪你跑完整局！","我是阿哲，等一下描述給你聽。","小美報到，我會認真找臥底。","阿凱在這裡，準備好了。","我是小芬，房主按發牌就可以開始囉。"];
+  DEMO_BOT_NAMES.forEach(function(bn, i){
+    demoLater(function(){
+      if (demoMode && H && H.phase === "lobby") demoBotChat("demo-bot-"+(i+1), greetings[i]);
+    }, 500 + i*650);
+  });
+  toast("模擬演示開始：你是房主，按「發牌開始演示」");
+}
+function exitDemo(){
+  clearDemoTimers();
+  demoMode = false; demoLine = null; demoSeen = {};
+  demoSpyId = null; demoTargetId = null; demoScenario = null;
+  H = null; view = null; chatMessages = []; chatDraft = ""; myVote = null;
+  me = { name:me.name, id:null, isHost:false };
+  screen = "home"; render();
+  toast("已結束演示");
+}
+function demoStartGame(){
+  if (!demoMode || !H || H.players.length !== 6) return;
+  clearDemoTimers();
+  demoScenario = DEMO_SCENARIOS[Math.floor(Math.random()*DEMO_SCENARIOS.length)];
+  var bots = H.players.filter(function(p){ return !p.isHost; });
+  var spy = bots[Math.floor(Math.random()*bots.length)];
+  var civilBots = bots.filter(function(p){ return p.id !== spy.id; });
+  var target = civilBots[Math.floor(Math.random()*civilBots.length)];
+  demoSpyId = spy.id; demoTargetId = target.id;
+  H.pair = [demoScenario.civilWord, demoScenario.spyWord];
+  H.players.forEach(function(p){
+    p.alive = true; p.hasVoted = false; p.voteTarget = null; p.hostMuted = false; p.mic = "on";
+    p.role = (p.id === spy.id) ? "spy" : "civil";
+    p.word = (p.id === spy.id) ? demoScenario.spyWord : demoScenario.civilWord;
+  });
+  /* 預先排好每位虛擬玩家兩輪的示範描述 */
+  demoDesc = { "1":{}, "2":{} };
+  [0,1].forEach(function(r){
+    var pool = demoScenario.civil[r].slice();
+    bots.forEach(function(p){
+      if (p.id === spy.id) demoDesc[String(r+1)][p.id] = demoScenario.spy[r];
+      else if (p.id === target.id && r === 0) demoDesc["1"][p.id] = demoScenario.vague;
+      else if (p.id !== target.id) demoDesc[String(r+1)][p.id] = pool.shift() || demoScenario.civil[r][0];
+    });
+  });
+  H.round = 1; H.winner = null; H.lastResult = null; H.deadline = 0;
+  var order = H.players.map(function(p){ return p.id; });
+  for (var i=order.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=order[i]; order[i]=order[j]; order[j]=t; }
+  H.speakerOrder = order; H.speakerIdx = 0;
+  H.phase = "dealing";
+  demoSeen = {}; demoSeen[me.id] = true; demoLine = null; myVote = null;
+  broadcast();
+  demoSystemChat("發牌完成：每位虛擬玩家只看到自己的詞，你看不到他們的詞。你的詞直接顯示在畫面上。");
+  bots.forEach(function(p, i){
+    demoLater(function(){
+      if (!demoMode || !H || H.phase !== "dealing") return;
+      demoSeen[p.id] = true;
+      demoBotChat(p.id, "我看好我的詞了 🙋");
+      render();
+    }, 600 + i*600);
+  });
+  toast("發牌完成！你的詞直接顯示在畫面上");
+}
+function demoHostHint(){
+  if (!demoScenario) return "用一句話描述你的詞，不要直接說出詞本身";
+  var idx = Math.min(Math.max((view ? view.round : 1) - 1, 0), demoScenario.hostHint.length - 1);
+  return demoScenario.hostHint[idx];
+}
+function demoOnSpeakingTurn(){
+  if (!demoMode || !H || H.phase !== "speaking") return;
+  clearDemoTimers();
+  demoLine = null;
+  render();
+  var speakerId = H.speakerOrder[H.speakerIdx];
+  var speaker = playerById(speakerId);
+  if (!speaker || speaker.isHost) return; /* 輪到房主：等他按「我說完了」或 30 秒到 */
+  var roundKey = String(Math.min(H.round, 2));
+  var line = (demoDesc[roundKey] && demoDesc[roundKey][speakerId]) || "我覺得這個東西大家都很熟悉";
+  demoLater(function(){
+    if (!demoMode || !H || H.phase !== "speaking" || H.speakerOrder[H.speakerIdx] !== speakerId) return;
+    var sp = playerById(speakerId);
+    demoLine = { speakerId:speakerId, text:line };
+    demoBotChat(speakerId, (sp && sp.hostMuted ? "💬（被房主禁麥，改用打字）" : "🎤 ") + line);
+    render();
+  }, 700);
+  demoLater(function(){
+    if (!demoMode || !H || H.phase !== "speaking" || H.speakerOrder[H.speakerIdx] !== speakerId) return;
+    advanceSpeaker(); /* 虛擬玩家說完了，提早換下一位，不用等滿 30 秒 */
+  }, 4400);
+}
+function demoOnVoting(){
+  if (!demoMode || !H || H.phase !== "voting") return;
+  clearDemoTimers();
+  demoLine = null;
+  render();
+  var bots = alivePlayers().filter(function(p){ return !p.isHost; });
+  bots.forEach(function(bot, i){
+    demoLater(function(){
+      if (!demoMode || !H || H.phase !== "voting" || Date.now() >= H.deadline) return;
+      var voter = playerById(bot.id);
+      if (!voter || !voter.alive || voter.hasVoted) return;
+      var targetId;
+      if (H.round <= 1) targetId = (bot.id === demoTargetId) ? demoSpyId : demoTargetId;
+      else if (bot.id === demoSpyId){
+        var civ = alivePlayers().filter(function(p){ return !p.isHost && p.id !== demoSpyId; })[0];
+        targetId = civ ? civ.id : me.id;
+      } else targetId = demoSpyId;
+      var target = playerById(targetId);
+      if (!target || !target.alive || target.id === bot.id) return;
+      voter.hasVoted = true; voter.voteTarget = targetId;
+      broadcast();
+      maybeCloseVote();
+    }, 800 + i*800);
+  });
+}
+function demoAfterVote(){
+  if (!demoMode || !H) return;
+  clearDemoTimers();
+  demoLine = null;
+  render();
+  var spy = playerById(demoSpyId), target = playerById(demoTargetId);
+  if (H.phase === "over"){
+    demoLater(function(){ if (demoMode && H && H.phase === "over" && spy) demoBotChat(spy.id, "被抓到了…我第二輪描述得太明顯了 😅"); }, 800);
+    demoLater(function(){
+      if (!demoMode || !H || H.phase !== "over") return;
+      var civ = H.players.filter(function(p){ return !p.isHost && p.id !== demoSpyId && p.id !== demoTargetId; })[0];
+      if (civ) demoBotChat(civ.id, "抓到臥底了！這就是結算畫面，身分和詞語都公布了。");
+    }, 1800);
+    demoLater(function(){ if (demoMode && H && H.phase === "over" && target) demoBotChat(target.id, "我第一輪就出局了，只能打字看你們抓到臥底，恭喜平民獲勝！"); }, 2800);
+  } else if (H.phase === "reveal"){
+    demoLater(function(){ if (demoMode && H && H.phase === "reveal" && target) demoBotChat(target.id, "啊，我出局了…我明明是平民，只是描述得太模糊。現在我不能開麥，只能打字了。"); }, 800);
+    demoLater(function(){ if (demoMode && H && H.phase === "reveal" && spy) demoBotChat(spy.id, "第一輪先這樣，下一輪大家再仔細聽。"); }, 1900);
+  }
+}
+function demoBackToLobby(){
+  if (!demoMode || !H) return;
+  demoSystemChat("🎬 回到模擬大廳：可以再演示一局，或結束演示回首頁開真的房間。");
+  demoLater(function(){
+    if (demoMode && H && H.phase === "lobby") demoBotChat("demo-bot-1", "再來一局嗎？房主按發牌就可以。");
+  }, 700);
+}
+
 /* ============ 語音聊天（WebRTC 網狀：每支手機直接互連）+ 文字聊天 ============ */
 /* 遊戲進行中出局的人不能開麥克風說話，但可以打字；遊戲結束/回大廳後恢復 */
 function inGamePhase(){ return view && (view.phase === "speaking" || view.phase === "voting" || view.phase === "reveal"); }
 function iAmEliminatedInGame(){ return !!(inGamePhase() && !view.myAlive); }
 function playerEliminatedInGame(p){ return !!(inGamePhase() && p && !p.alive); }
-function applyDeadMicRule(){
-  if (!iAmEliminatedInGame()){ deadMicNotified = false; return; }
-  if (voiceState === "on" && !micMuted){
-    micMuted = true;
-    if (localStream) localStream.getAudioTracks().forEach(function(t){ t.enabled = false; });
-    if (!deadMicNotified){ deadMicNotified = true; toast("你出局了，麥克風已關閉，可以打字聊天"); }
-    setTimeout(function(){ publishMicState(); }, 0);
+/* 語音規則：等待(lobby)/投票/公布/結算(over)不限制；描述(speaking)只有發言者能說話，
+   其他存活玩家自動靜音；出局者遊戲進行中不能說話（只能打字），結算/大廳恢復。 */
+function iAmHostMuted(){
+  return !!(view && view.players.some(function(p){ return p.id === me.id && p.hostMuted; }));
+}
+function forcedMuteReason(){
+  if (!view) return null;
+  if (iAmHostMuted()) return "host-muted";
+  if (iAmEliminatedInGame()) return "dead";
+  if (view.phase === "speaking" && view.speakerId !== me.id) return "waiting-turn";
+  return null;
+}
+function effectiveMicMuted(){ return micMuted || !!forcedMuteReason(); }
+function canPlayerBeHeard(p){
+  if (!p || !view) return false;
+  if (p.hostMuted) return false; /* 被房主禁麥：所有人這邊都靜音他的聲音 */
+  if (playerEliminatedInGame(p)) return false;
+  if (view.phase === "speaking" && p.id !== view.speakerId) return false;
+  return true;
+}
+function applyMicGate(){
+  if (demoMode) return;
+  var reason = forcedMuteReason();
+  var hostMutedNow = iAmHostMuted();
+  if (screen === "room" && view){
+    if (hostMutedNow && !prevHostMuted) toast("🚫 你被房主禁麥了，不能講話，可以打字聊天");
+    else if (!hostMutedNow && prevHostMuted) toast("🎙️ 房主已解除你的禁麥，可以講話了");
   }
+  prevHostMuted = hostMutedNow;
+  if (localStream){
+    var enabled = voiceState === "on" && !effectiveMicMuted();
+    localStream.getAudioTracks().forEach(function(t){ t.enabled = enabled; });
+  }
+  var phase = view ? view.phase : null;
+  var speakerId = view ? view.speakerId : null;
+  if (reason === "dead" && voiceState === "on" && !deadMicNotified){
+    deadMicNotified = true; toast("你出局了，麥克風已關閉，可以打字聊天");
+  }
+  if (reason !== "dead") deadMicNotified = false;
+  if (phase === "speaking" && prevVoicePhase !== "speaking" && reason === "waiting-turn" && voiceState === "on"){
+    toast("描述階段只有發言者能說話，你已自動靜音");
+  }
+  if (phase === "speaking" && speakerId === me.id && prevSpeakerId !== me.id &&
+      voiceState === "on" && !micMuted && !iAmHostMuted() && prevVoicePhase === "speaking"){
+    toast("輪到你了，麥克風已自動開啟");
+  }
+  prevVoicePhase = phase; prevSpeakerId = speakerId;
 }
 function applyRemoteMuteRule(){
   var holder = $("voice-audio");
@@ -988,37 +1328,83 @@ function applyRemoteMuteRule(){
   holder.querySelectorAll("audio").forEach(function(el){
     var pid = el.id.replace("voice-el-", "");
     var p = view.players.filter(function(x){ return x.id === pid; })[0];
-    el.muted = playerEliminatedInGame(p);
+    el.muted = !canPlayerBeHeard(p);
   });
 }
 function enableListenOnly(){
+  if (demoMode){ toast("演示中不會開啟麥克風，虛擬玩家用文字示範"); return; }
   if (voiceState !== "off" && voiceState !== "denied") return;
   ensureAudioCtx(); playAllRemote();
   voiceState = "listen"; voiceError = "";
   syncVoiceMesh(); publishMicState(); render();
 }
+function demoVoiceChatHTML(){
+  var sp = speakerName();
+  var status;
+  if (view.phase === "lobby") status = "等待中語音不限制。演示中虛擬玩家會用文字示範講話，不會開啟你的麥克風。";
+  else if (view.phase === "dealing") status = "發牌中，每位虛擬玩家只看自己的詞。演示不會開啟你的麥克風。";
+  else if (view.phase === "speaking" && view.speakerId === me.id) status = "🎤 輪到你描述。真的連線時這裡會顯示你的麥克風已開啟；演示不會開麥，你自己唸一句，再按「我說完了」。其他虛擬玩家已自動靜音。";
+  else if (view.phase === "speaking") status = "🔇 描述階段只有發言者" + (sp ? "（" + sp.name + "）" : "") + "能說話，其他人自動靜音。他的示範描述會顯示在上面的畫面和下面的聊天室。";
+  else if (view.phase === "voting") status = "投票時語音不限制，大家都能講話。演示中虛擬玩家會自動投票，不會開啟你的麥克風。";
+  else if (view.phase === "reveal") status = "公布結果時語音不限制，但出局的人不能開麥克風，只能打字聊天（看他的玩家卡片和聊天室）。";
+  else status = "遊戲結束，語音恢復不限制，出局的人也能再講話了。演示到這裡結束，可以再演示一局或回首頁開真的房間。";
+  var h = '<div class="card"><h2>語音聊天（模擬）</h2>' +
+    '<p class="voice-status">' + esc(status) + '</p>' +
+    '<button class="btn-voice-on" disabled>🎙️ 開啟語音（演示中不開啟麥克風）</button>' +
+    '<p class="hint">真的連線時，進房間按這裡允許麥克風，就能聽到朋友講話；被房主禁麥或出局的人會被強制靜音，但還是能打字。</p>';
+  h += '<hr class="chat-divider" /><h2>文字聊天</h2>' +
+    '<div class="chat-box" id="chat-box">' + chatBoxHTML() + '</div>' +
+    '<div class="chat-row">' +
+      '<input type="text" id="chat-input" maxlength="200" placeholder="打字給虛擬玩家看…" value="' + esc(chatDraft) + '" autocomplete="off" enterkeyhint="send" />' +
+      '<button class="btn-teal" data-act="chat-send">送出</button>' +
+    '</div></div>';
+  return h;
+}
 function voiceChatHTML(){
+  if (demoMode) return demoVoiceChatHTML();
   var remoteCount = Object.keys(remoteStreams).length;
   var h = '<div class="card"><h2>語音聊天</h2>';
+  if (iAmHostMuted())
+    h += '<div class="hostmute-banner"><b>🚫 你被房主禁麥了</b>你現在不能開麥克風說話，別人也聽不到你。文字聊天不受影響，還是可以打字；等房主解除禁麥後就能再講話。</div>';
   if (iAmEliminatedInGame()){
     h += '<p class="voice-status">🔇 你已出局，不能開麥克風說話，但可以繼續打字聊天' +
       (remoteCount ? '，也聽得到 ' + remoteCount + ' 人的聲音' : '') + '。</p>';
     if (voiceState === "off" || voiceState === "denied")
       h += '<button class="btn-voice-on" data-act="voice-listen">👂 開啟收聽（只能聽）</button>';
+  } else if (iAmHostMuted()){
+    h += '<p class="voice-status">👂 目前只能聽、不能講' +
+      (remoteCount ? '（已連上 ' + remoteCount + ' 人的語音）' : '') + '。文字聊天照常可用。</p>';
+    if (voiceState === "off" || voiceState === "denied")
+      h += '<button class="btn-voice-on" data-act="voice-listen">👂 開啟收聽（只能聽）</button>';
+    else if (voiceState === "on")
+      h += '<button class="btn-ghost" data-act="voice-disable">關閉麥克風（只能聽）</button>';
   } else if (voiceState === "off"){
-    h += '<p class="voice-status">還沒開啟麥克風，大家聽不到你講話。</p>' +
+    var offMsg = forcedMuteReason() === "waiting-turn"
+      ? "還沒開啟麥克風。現在是描述階段、還沒輪到你，先開啟也沒關係，會自動靜音，輪到你時自動恢復。"
+      : (view && view.phase === "speaking" ? "輪到你描述了，還沒開啟麥克風，大家聽不到你講話。" : "還沒開啟麥克風，大家聽不到你講話。等待、投票、公布和結算時語音不限制。");
+    h += '<p class="voice-status">' + offMsg + '</p>' +
       '<button class="btn-voice-on" data-act="voice-enable">🎙️ 開啟語音（允許麥克風）</button>' +
       '<p class="hint">第一次開啟時手機會跳出麥克風權限，請按「允許」。不想講話也可以用下面的文字聊天。</p>';
   } else if (voiceState === "requesting"){
     h += '<p class="voice-status">正在向手機請求麥克風權限…</p>' +
       '<button class="btn-voice-on" disabled>請在跳出的視窗按「允許」</button>';
+  } else if (voiceState === "on" && forcedMuteReason() === "waiting-turn"){
+    var spk = speakerName();
+    h += '<p class="voice-status">🔇 描述階段只有發言者' + (spk ? '（' + esc(spk.name) + '）' : '') + '能說話，你已自動靜音，講話別人聽不到；輪到你時會自動恢復' +
+      (micMuted ? '，但你也手動靜音了，輪到你時要再按取消靜音' : '') + '。</p>' +
+      (micMuted ? '<button class="btn-voice-on" data-act="voice-mute">🎙️ 取消手動靜音（輪到你時自動開麥）</button>' : '') +
+      '<button class="btn-ghost' + (micMuted ? ' mt' : '') + '" data-act="voice-disable">關閉麥克風（只能聽）</button>';
   } else if (voiceState === "on" && !micMuted){
-    h += '<p class="voice-status">🎙️ 麥克風開啟中，大家聽得到你講話' +
+    var onMsg = (view && view.phase === "speaking")
+      ? "🎙️ 輪到你描述，麥克風開啟中，大家聽得到你講話。說完可按上面的「我說完了」提早結束。"
+      : "🎙️ 麥克風開啟中，大家聽得到你講話" + (view && view.phase === "lobby" ? "（等待中語音不限制）" : "");
+    h += '<p class="voice-status">' + onMsg +
       (remoteCount ? '（已連上 ' + remoteCount + ' 人的語音）' : '（等其他人開啟語音）') + '。</p>' +
       '<button class="btn-voice-muted" data-act="voice-mute">🔇 靜音</button>' +
       '<button class="btn-ghost mt" data-act="voice-disable">關閉麥克風（只能聽）</button>';
   } else if (voiceState === "on" && micMuted){
-    h += '<p class="voice-status">🔇 你已靜音，大家聽不到你' +
+    h += '<p class="voice-status">🔇 你已手動靜音，大家聽不到你' +
+      (view && view.phase === "speaking" ? '。輪到你描述了，按取消靜音才能講話' : '') +
       (remoteCount ? '，你聽得到 ' + remoteCount + ' 人的聲音' : '') + '。</p>' +
       '<button class="btn-voice-on" data-act="voice-mute">🎙️ 取消靜音</button>' +
       '<button class="btn-ghost mt" data-act="voice-disable">關閉麥克風（只能聽）</button>';
@@ -1091,12 +1477,20 @@ function sendChat(){
   var inp2 = $("chat-input"); if (inp2) inp2.focus();
 }
 function myMicValue(){
-  if (voiceState === "on") return micMuted ? "muted" : "on";
+  if (voiceState === "on"){
+    if (iAmHostMuted()) return "host-muted";
+    if (forcedMuteReason() === "waiting-turn") return "auto-muted";
+    return effectiveMicMuted() ? "muted" : "on";
+  }
   if (voiceState === "listen" || voiceState === "denied") return "listen";
   return "off";
 }
 function publishMicState(){
+  if (demoMode) return;
+  if (screen !== "room" || !view) return;
   var v = myMicValue();
+  if (v === lastPublishedMic) return;
+  lastPublishedMic = v;
   if (me.isHost && H){
     var p = playerById(me.id);
     if (p && p.mic !== v){ p.mic = v; broadcast(); }
@@ -1154,6 +1548,12 @@ function micDeniedHTML(kind){
     '開啟前你還是聽得到大家講話，也可以用文字聊天。</div>';
 }
 function enableVoice(){
+  if (demoMode){ toast("演示中不會開啟麥克風，虛擬玩家用文字示範"); return; }
+  if (iAmHostMuted()){
+    toast("你被房主禁麥了，不能開麥克風，可以打字聊天");
+    if (voiceState === "off" || voiceState === "denied") enableListenOnly();
+    return;
+  }
   if (iAmEliminatedInGame()){ toast("你已出局，不能開麥克風說話，可以打字聊天"); return; }
   ensureAudioCtx(); playAllRemote();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
@@ -1165,10 +1565,14 @@ function enableVoice(){
     audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true }, video:false
   }).then(function(stream){
     localStream = stream; micMuted = false; voiceState = "on"; voiceError = "";
+    applyMicGate();
     setupAnalyser(me.id, stream);
     replaceSendTrack(stream);
     syncVoiceMesh(); publishMicState(); playAllRemote(); render();
-    toast("麥克風開啟了，大家聽得到你");
+    toast(iAmHostMuted() ? "你被房主禁麥了，麥克風保持關閉，可以打字聊天"
+      : forcedMuteReason() === "waiting-turn"
+      ? "麥克風已開啟，但還沒輪到你，先自動靜音"
+      : (iAmEliminatedInGame() ? "你已出局，麥克風保持關閉，可以打字聊天" : "麥克風開啟了，大家聽得到你"));
   }).catch(function(err){
     voiceState = "denied";
     voiceError = micDeniedHTML(err && err.name === "NotFoundError" ? "unsupported" : "denied");
@@ -1176,14 +1580,19 @@ function enableVoice(){
   });
 }
 function toggleMute(){
+  if (demoMode){ toast("演示中不會開啟麥克風"); return; }
   if (voiceState !== "on" || !localStream) return;
-  if (iAmEliminatedInGame() && micMuted){ toast("你已出局，不能開麥克風說話，可以打字聊天"); return; }
+  if (iAmHostMuted()){ toast("你被房主禁麥了，不能開麥克風，可以打字聊天"); return; }
+  if (iAmEliminatedInGame()){ toast("你已出局，不能開麥克風說話，可以打字聊天"); return; }
   micMuted = !micMuted;
-  localStream.getAudioTracks().forEach(function(t){ t.enabled = !micMuted; });
+  applyMicGate();
   publishMicState(); render();
-  toast(micMuted ? "已靜音" : "已取消靜音，大家聽得到你");
+  if (forcedMuteReason() === "waiting-turn")
+    toast(micMuted ? "已手動靜音" : "已取消手動靜音，輪到你時會自動開麥");
+  else toast(micMuted ? "已靜音" : "已取消靜音，大家聽得到你");
 }
 function disableVoice(){
+  if (demoMode){ toast("演示中不會開啟麥克風"); return; }
   if (localStream){
     localStream.getAudioTracks().forEach(function(t){ try{ t.stop(); }catch(e){} });
     localStream = null;
@@ -1204,6 +1613,7 @@ function resetVoice(){
     localStream = null;
   }
   voiceState = "off"; micMuted = false; voiceError = "";
+  lastPublishedMic = null; prevVoicePhase = null; prevSpeakerId = null; prevHostMuted = false;
 }
 function isRoomPlayer(id){
   var roster = (me.isHost && H) ? H.players : (view ? view.players : []);
@@ -1244,7 +1654,7 @@ function attachRemoteStream(remoteId, stream){
     }
     if (el.srcObject !== stream) el.srcObject = stream;
     var rp = view ? view.players.filter(function(x){ return x.id === remoteId; })[0] : null;
-    el.muted = playerEliminatedInGame(rp);
+    el.muted = !canPlayerBeHeard(rp);
     var pr = el.play(); if (pr && pr.catch) pr.catch(function(){});
   }
   setupAnalyser(remoteId, stream);
@@ -1273,7 +1683,7 @@ function closeMedia(remoteId){
   if (call){ try{ call.close(); }catch(e){} cleanupMedia(remoteId, call); }
 }
 function syncVoiceMesh(){
-  if (!peer || screen !== "room" || !view) return;
+  if (demoMode || !peer || screen !== "room" || !view) return;
   var inRoom = {};
   view.players.forEach(function(p){ inRoom[p.id] = p; });
   Object.keys(mediaConns).forEach(function(pid){
@@ -1307,7 +1717,7 @@ setInterval(function(){
     if (!card) return;
     var talking = false;
     var tp = view.players.filter(function(x){ return x.id === id; })[0];
-    if (!(id === me.id && micMuted) && !playerEliminatedInGame(tp)){
+    if (!(id === me.id && effectiveMicMuted()) && canPlayerBeHeard(tp)){
       var data = new Uint8Array(an.fftSize);
       an.getByteTimeDomainData(data);
       var sum = 0;
